@@ -1,2 +1,2 @@
-const APP_CACHE_NAME = "zeiklijst-v23";
+const APP_CACHE_NAME = "zeiklijst-v24";
 if (typeof self !== "undefined") self.APP_CACHE_NAME = APP_CACHE_NAME;

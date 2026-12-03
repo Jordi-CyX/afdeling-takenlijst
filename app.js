@@ -13,7 +13,7 @@ import {
   normalizeName,
   compressImage,
   isSafeImageDataUrl
-} from "./shared.js?v=23";
+} from "./shared.js?v=24";
 import { serverTimestamp, onSnapshot, deleteField, query, where, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { auth } from "./firebase-init.js";
 import {
@@ -21,12 +21,12 @@ import {
   initStaffAuth,
   logoutStaff,
   setStaffDisplayName
-} from "./staff-auth.js?v=23";
-import { sendWithStaffCounter } from "./limits.js?v=23";
-import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment } from "./task-order.js?v=23";
+} from "./staff-auth.js?v=24";
+import { sendWithStaffCounter } from "./limits.js?v=24";
+import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment, effectiveClaim } from "./task-order.js?v=24";
 
-// v3b: afdelingen en schakelknop aan; sessies blijven uit (geen reads/writes/listeners naar staffSessions).
-const FEATURES = Object.freeze({ departments: true, sessions: false, adminSwitch: true });
+// v3b/v4: afdelingen en schakelknop aan. Sessiecode (staffSessions) is in v4 verwijderd.
+const FEATURES = Object.freeze({ departments: true, adminSwitch: true });
 
 // v3b: ENIGE plek waar staat waar afdeling en canAdmin van de medewerker vandaan komen.
 // Afgesproken met ZLA (23-11 10:40): staffProfiles/{employeeId} = {department, canAdmin}, alleen admin schrijft,
@@ -51,6 +51,13 @@ let knownDate = amsterdamDateKey();
 let listenersStarted = false;
 let generating = false;
 let toastTimer = 0;
+// v4: sluitchecklist en plattegrond (alleen lezen/afvinken; geen login-Lookup).
+let closingLists = [];
+let closingChecks = {};
+let closingCheckUnsub = null;
+let closingBusy = false;
+const floorPlanCache = new Map();
+const CLOSING_FOLD_KEY = "zeiklijst-staff-closing-fold";
 
 const VIEW_KEY = "zeiklijst-view";
 const FILTER_KEY = "zeiklijst-filter";
@@ -103,7 +110,7 @@ const REPORT = {
 };
 
 function appVersion() {
-  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v23";
+  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v24";
 }
 
 // Visible label from the cache name, e.g. "zeiklijst-v20" -> "v20".
@@ -142,13 +149,15 @@ function enrichTask(id, data) {
 
 function isClaimedByMe(task) {
   const staff = getCurrentStaff();
-  return Boolean(staff && task && task.claimedBy && task.claimedBy.employeeId === staff.employeeId);
+  const claim = effectiveClaim(task);
+  return Boolean(staff && claim && claim.employeeId === staff.employeeId);
 }
 
 function claimLabel(task) {
-  if (!task || !task.claimedBy) return "";
+  const claim = effectiveClaim(task);
+  if (!claim) return "";
   if (isClaimedByMe(task)) return "Opgepakt door jou";
-  return `Opgepakt door ${task.claimedBy.name || "een collega"}`;
+  return `Opgepakt door ${claim.name || "een collega"}`;
 }
 
 function visibleForMe(task) {
@@ -246,6 +255,7 @@ function currentLocationFilter() {
 function setLocationFilter(value) {
   localStorage.setItem(LOCATION_FILTER_KEY, value || "all");
   renderTasks();
+  updateFloorPlanButtons();
 }
 
 let lastFilterKey = "";
@@ -430,6 +440,8 @@ function startListeners() {
       restoreDraftLocation();
       fillLocationFilter();
       renderTasks();
+      renderClosing();
+      updateFloorPlanButtons();
       if (currentTaskId) openTask(currentTaskId);
     }, (err) => {
       locationSettings = null;
@@ -437,6 +449,8 @@ function startListeners() {
       fillLocationSelect();
       fillLocationFilter();
       renderTasks();
+      renderClosing();
+      updateFloorPlanButtons();
       if (currentTaskId) openTask(currentTaskId);
       if (isPermissionDenied(err)) {
         console.warn("settings/locations-listener geweigerd; lijst niet beschikbaar, app blijft ingelogd.", err);
@@ -480,6 +494,7 @@ function startListeners() {
       if (currentTaskId) openTask(currentTaskId);
     }, onListenerError));
     startProfileListener(staff);
+    watchClosing();
   }
 }
 
@@ -501,6 +516,13 @@ function stopListeners() {
   tasks = [];
   templates = [];
   ownEmployee = null;
+  closingLists = [];
+  closingChecks = {};
+  if (closingCheckUnsub) { try { closingCheckUnsub(); } catch { /* ignore */ } }
+  closingCheckUnsub = null;
+  floorPlanCache.clear();
+  renderClosing();
+  updateFloorPlanButtons();
 }
 
 // --- v3b: profiel (afdeling, canAdmin) uit PROFILE_SOURCE --------------------
@@ -515,7 +537,333 @@ function applyProfile(data) {
   renderAdminSwitch();
   fillLocationFilter();
   renderTasks();
+  renderClosing();
+  updateFloorPlanButtons();
   if (currentTaskId) openTask(currentTaskId);
+}
+
+
+// --- v4: sluitchecklist (closingChecklists / closingChecks) en plattegrond ---
+// Datamodel volgens ZLA's v4-regels (snapshot zl-tests/firestore-rules-zla-v4.txt):
+// closingChecklists/{scopeId} (scopeType pad|afdeling, items + itemIds),
+// closingChecks/{date}_{scopeId} items: {itemId: {by, at}}, één afvinking per write, alleen vandaag.
+// floorPlans/{locationId} via get; index in settings/locations.plans.
+function isClosingFeatureDenied(err) {
+  const code = String((err && err.code) || "");
+  const message = String((err && err.message) || err || "");
+  return code === "permission-denied" || code === "firestore/permission-denied" || /permission-denied/i.test(`${code} ${message}`);
+}
+
+function watchClosing() {
+  unsubscribers.push(listenCollection("closingChecklists", (id, data) => {
+    const d = data || {};
+    return {
+      id,
+      scopeType: d.scopeType === "afdeling" ? "afdeling" : (d.scopeType === "pad" ? "pad" : ""),
+      scopeId: typeof d.scopeId === "string" ? d.scopeId : id,
+      title: typeof d.title === "string" ? d.title : "",
+      items: Array.isArray(d.items) ? d.items : [],
+      itemIds: Array.isArray(d.itemIds) ? d.itemIds : [],
+      active: d.active !== false,
+      order: Number(d.order) || 0
+    };
+  }, (list) => {
+    closingLists = list;
+    renderClosing();
+  }, (err) => {
+    closingLists = [];
+    renderClosing();
+    if (isClosingFeatureDenied(err)) {
+      console.warn("closingChecklists niet leesbaar (regels nog niet live?); app blijft ingelogd.", err && err.code);
+      return;
+    }
+    onListenerError(err);
+  }));
+  watchTodayClosingChecks();
+}
+
+function watchTodayClosingChecks() {
+  if (closingCheckUnsub) {
+    try { closingCheckUnsub(); } catch { /* ignore */ }
+    closingCheckUnsub = null;
+  }
+  const today = amsterdamDateKey();
+  closingCheckUnsub = onSnapshot(
+    query(collection(db, "closingChecks"), where("date", "==", today)),
+    (snap) => {
+      const next = {};
+      (snap.docs || []).forEach((item) => { next[item.id] = item.data() || {}; });
+      closingChecks = next;
+      renderClosing();
+    },
+    (err) => {
+      closingChecks = {};
+      renderClosing();
+      if (isClosingFeatureDenied(err)) {
+        console.warn("closingChecks niet leesbaar; app blijft ingelogd.", err && err.code);
+        return;
+      }
+      onListenerError(err);
+    }
+  );
+}
+
+function closingCheckId(scopeId, day = amsterdamDateKey()) {
+  return `${day}_${scopeId}`;
+}
+
+function visibleClosingLists() {
+  const dept = FEATURES.departments ? ownProfile.department : "";
+  const deptOk = (id) => !dept || dept === "beide" || !locationDepartment(id, locationSettings)
+    || locationDepartment(id, locationSettings) === "beide" || locationDepartment(id, locationSettings) === dept;
+  const order = new Map(locationItems().map((item, i) => [item.id, Number(item.order) || (1000 + i)]));
+  const visible = (closingLists || []).filter((list) => {
+    if (!list || list.active === false) return false;
+    if (list.scopeType === "afdeling") {
+      const scope = normalizeDepartment(list.scopeId);
+      if (!scope) return false;
+      if (!dept || dept === "beide") return true;
+      return scope === dept;
+    }
+    if (list.scopeType === "pad") {
+      if (!list.scopeId) return false;
+      const item = locationItems().find((i) => i.id === list.scopeId);
+      if (item && item.active === false) return false;
+      return deptOk(list.scopeId);
+    }
+    return false;
+  });
+  return visible.slice().sort((a, b) => {
+    if (a.scopeType !== b.scopeType) return a.scopeType === "afdeling" ? -1 : 1;
+    if (a.scopeType === "pad") return (order.get(a.scopeId) || 9999) - (order.get(b.scopeId) || 9999);
+    return String(a.scopeId).localeCompare(String(b.scopeId)) || (a.order - b.order);
+  });
+}
+
+function closingItemText(list, itemId) {
+  const hit = (list.items || []).find((item) => item && item.id === itemId);
+  return hit && typeof hit.text === "string" ? hit.text : itemId;
+}
+
+function closingTick(scopeId, itemId) {
+  const docData = closingChecks[closingCheckId(scopeId)] || {};
+  const items = docData.items && typeof docData.items === "object" ? docData.items : {};
+  const tick = items[itemId];
+  return tick && tick.by ? tick : null;
+}
+
+function isClosingFolded() {
+  try { return localStorage.getItem(CLOSING_FOLD_KEY) === "1"; } catch { return false; }
+}
+
+function setClosingFolded(folded) {
+  try { localStorage.setItem(CLOSING_FOLD_KEY, folded ? "1" : "0"); } catch { /* ignore */ }
+}
+
+function renderClosing() {
+  const section = document.getElementById("closing-section");
+  const wrap = document.getElementById("closing-lists");
+  if (!section || !wrap) return;
+  if (!getCurrentStaff()) {
+    section.classList.add("hidden");
+    section.hidden = true;
+    wrap.replaceChildren();
+    return;
+  }
+  const lists = visibleClosingLists();
+  if (!lists.length) {
+    section.classList.add("hidden");
+    section.hidden = true;
+    wrap.replaceChildren();
+    return;
+  }
+  section.classList.remove("hidden");
+  section.hidden = false;
+  const folded = isClosingFolded();
+  const toggle = document.getElementById("closing-toggle");
+  if (toggle) toggle.setAttribute("aria-expanded", String(!folded));
+  wrap.hidden = folded;
+  wrap.classList.toggle("hidden", folded);
+  let done = 0;
+  let total = 0;
+  const blocks = lists.map((list) => {
+    const ids = (list.itemIds || []).filter((id) => typeof id === "string" && id);
+    const block = el("div", "closing-list");
+    const title = el("h3", "closing-list-title", list.title || (list.scopeType === "afdeling" ? list.scopeId : (locationLabelsMap()[list.scopeId] || list.scopeId)));
+    block.append(title);
+    ids.forEach((itemId) => {
+      total += 1;
+      const tick = closingTick(list.scopeId, itemId);
+      if (tick) done += 1;
+      const staff = getCurrentStaff();
+      const mine = Boolean(staff && tick && tick.by === staff.employeeId);
+      const locked = Boolean(tick && !mine);
+      const btn = el("button", "closing-item" + (tick ? " is-checked" : "") + (locked ? " is-locked" : ""));
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(Boolean(tick)));
+      btn.disabled = locked;
+      if (locked) btn.title = "Al afgevinkt door een collega";
+      const box = el("span", "closing-box");
+      box.setAttribute("aria-hidden", "true");
+      const text = el("span", "closing-text", closingItemText(list, itemId));
+      btn.append(box, text);
+      if (!locked) {
+        btn.onclick = () => toggleClosingItem(list.scopeId, itemId, !tick);
+      }
+      block.append(btn);
+    });
+    return block;
+  });
+  const count = document.getElementById("closing-count");
+  if (count) count.textContent = total ? `${done}/${total}` : "";
+  wrap.replaceChildren(...blocks);
+}
+
+async function toggleClosingItem(scopeId, itemId, check) {
+  const staff = getCurrentStaff();
+  if (!staff || !staff.employeeId || closingBusy) return;
+  const today = amsterdamDateKey();
+  const id = closingCheckId(scopeId, today);
+  const ref = doc(db, "closingChecks", id);
+  closingBusy = true;
+  try {
+    const existing = closingChecks[id];
+    if (check) {
+      if (existing && existing.items && existing.items[itemId]) return;
+      if (!existing) {
+        await setDoc(ref, {
+          date: today,
+          scopeId,
+          items: { [itemId]: { by: staff.employeeId, at: serverTimestamp() } },
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await updateDoc(ref, {
+          [`items.${itemId}`]: { by: staff.employeeId, at: serverTimestamp() },
+          updatedAt: serverTimestamp()
+        });
+      }
+    } else {
+      const tick = existing && existing.items && existing.items[itemId];
+      if (!tick || tick.by !== staff.employeeId) return;
+      await updateDoc(ref, {
+        [`items.${itemId}`]: deleteField(),
+        updatedAt: serverTimestamp()
+      });
+    }
+  } catch (err) {
+    showToast(isClosingFeatureDenied(err) ? "Afvinken is niet gelukt." : writeErrorMessage(err), "error");
+  } finally {
+    closingBusy = false;
+  }
+}
+
+function hasFloorPlan(locationId) {
+  const plans = locationSettings && locationSettings.plans && typeof locationSettings.plans === "object"
+    ? locationSettings.plans : null;
+  return Boolean(locationId && plans && Object.prototype.hasOwnProperty.call(plans, locationId) && plans[locationId] != null);
+}
+
+function updateFloorPlanButtons() {
+  const filterBtn = document.getElementById("floorplan-filter-btn");
+  if (filterBtn) {
+    const loc = currentLocationFilter();
+    const show = Boolean(getCurrentStaff()) && loc && loc !== "all" && loc !== LOCATION_NONE_FILTER && hasFloorPlan(loc);
+    filterBtn.classList.toggle("hidden", !show);
+    filterBtn.hidden = !show;
+  }
+  if (currentTaskId) {
+    const planBtn = document.getElementById("modal-floorplan-btn");
+    const task = tasks.find((item) => item.id === currentTaskId);
+    if (planBtn && task) {
+      const showPlan = Boolean(task.locationId) && hasFloorPlan(task.locationId);
+      planBtn.classList.toggle("hidden", !showPlan);
+      planBtn.hidden = !showPlan;
+    }
+  }
+}
+
+function closeFloorPlan() {
+  const modal = document.getElementById("floorplan-modal");
+  const img = document.getElementById("floorplan-img");
+  if (img) img.removeAttribute("src");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.hidden = true;
+  }
+}
+
+async function openFloorPlan(locationId, label) {
+  if (!locationId || !hasFloorPlan(locationId)) {
+    showToast("Er is geen plattegrond voor dit pad.", "error");
+    return;
+  }
+  const stamp = String((locationSettings.plans || {})[locationId]);
+  let data = floorPlanCache.get(locationId);
+  if (!data || data.stamp !== stamp) {
+    try {
+      const snap = await getDoc(doc(db, "floorPlans", locationId));
+      if (!snap.exists()) {
+        showToast("Er is geen plattegrond voor dit pad.", "error");
+        return;
+      }
+      const d = snap.data() || {};
+      const image = isSafeImageDataUrl(d.image) ? d.image : "";
+      if (!image) {
+        showToast("De plattegrond kon niet worden getoond.", "error");
+        return;
+      }
+      data = { image, caption: String(d.caption || "").trim().slice(0, 120), stamp };
+      floorPlanCache.set(locationId, data);
+    } catch (err) {
+      showToast(isClosingFeatureDenied(err) ? "De plattegrond is niet beschikbaar." : writeErrorMessage(err), "error");
+      return;
+    }
+  }
+  const modal = document.getElementById("floorplan-modal");
+  const img = document.getElementById("floorplan-img");
+  const title = document.getElementById("floorplan-title");
+  const caption = document.getElementById("floorplan-caption");
+  if (!modal || !img) return;
+  if (title) title.textContent = label ? `Plattegrond · ${label}` : "Plattegrond";
+  if (caption) {
+    caption.textContent = data.caption || "";
+    caption.classList.toggle("hidden", !data.caption);
+    caption.hidden = !data.caption;
+  }
+  img.src = data.image;
+  img.alt = data.caption || (label ? `Plattegrond van ${label}` : "Plattegrond");
+  modal.classList.remove("hidden");
+  modal.hidden = false;
+}
+
+function setupClosingAndFloorPlan() {
+  const toggle = document.getElementById("closing-toggle");
+  if (toggle) {
+    toggle.addEventListener("click", () => {
+      setClosingFolded(!isClosingFolded());
+      renderClosing();
+    });
+  }
+  const filterBtn = document.getElementById("floorplan-filter-btn");
+  if (filterBtn) {
+    filterBtn.addEventListener("click", () => {
+      const loc = currentLocationFilter();
+      const item = locationItems().find((i) => i.id === loc);
+      openFloorPlan(loc, item && (item.label || item.id));
+    });
+  }
+  const closeBtn = document.getElementById("floorplan-close");
+  if (closeBtn) closeBtn.addEventListener("click", closeFloorPlan);
+  const modal = document.getElementById("floorplan-modal");
+  if (modal) {
+    modal.addEventListener("click", (event) => {
+      if (event.target.id === "floorplan-modal") closeFloorPlan();
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeFloorPlan();
+  });
 }
 
 function startProfileListener(staff) {
@@ -536,116 +884,6 @@ function renderAdminSwitch() {
   const show = FEATURES.adminSwitch && Boolean(getCurrentStaff()) && ownProfile.canAdmin === true;
   link.classList.toggle("hidden", !show);
   link.hidden = !show;
-}
-
-// --- v3a: sessies (staffSessions/{sessionId}) ---------------------------------
-const SESSION_KEY = "zeiklijst-staff-sessions"; // {uid: sessionId} op dit toestel
-const SESSION_TOUCH_MS = 5 * 60 * 1000;
-let sessionId = "";
-let sessionUnsub = null;
-let sessionLastTouch = 0;
-let sessionTimer = 0;
-let sessionSeen = false;
-
-function randomId(n = 20) {
-  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  const bytes = new Uint8Array(n);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => abc[b % abc.length]).join("");
-}
-
-function readSessionMap() {
-  try {
-    const m = JSON.parse(localStorage.getItem(SESSION_KEY) || "{}");
-    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
-  } catch { return {}; }
-}
-
-function writeSessionId(uid, id) {
-  const m = readSessionMap();
-  if (id) m[uid] = id; else delete m[uid];
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(m)); } catch { /* ignore */ }
-}
-
-// Korte omschrijving, geen volledige user-agent.
-function shortDevice() {
-  const ua = String((typeof navigator !== "undefined" && navigator.userAgent) || "");
-  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
-    : /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Onbekend";
-  const browser = /Edg\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox|FxiOS/.test(ua) ? "Firefox"
-    : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  const standalone = typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches;
-  return `${os} · ${browser}${standalone ? " · app" : ""}`.slice(0, 80);
-}
-
-async function startSession(staff) {
-  if (!FEATURES.sessions) return;
-  const uid = auth.currentUser && auth.currentUser.uid;
-  if (!uid || !staff || !staff.employeeId) return;
-  stopSession();
-  const known = readSessionMap()[uid];
-  let id = "";
-  if (known) {
-    try {
-      await updateDoc(doc(db, "staffSessions", known), { lastActive: serverTimestamp() });
-      id = known;
-    } catch {
-      id = ""; // weg, beëindigd of geen rechten: nieuwe sessie
-    }
-  }
-  if (!id) {
-    id = randomId();
-    try {
-      await setDoc(doc(db, "staffSessions", id), {
-        employeeId: staff.employeeId,
-        uid,
-        device: shortDevice(),
-        createdAt: serverTimestamp(),
-        lastActive: serverTimestamp(),
-        revoked: false
-      });
-    } catch (err) {
-      // Regels nog niet gepubliceerd: app werkt gewoon zonder sessie-doc.
-      console.warn("staffSessions niet beschikbaar; app blijft ingelogd.", err && err.code);
-      return;
-    }
-  }
-  if (!getCurrentStaff()) return;
-  sessionId = id;
-  sessionSeen = false;
-  writeSessionId(uid, id);
-  sessionLastTouch = Date.now();
-  sessionUnsub = onSnapshot(doc(db, "staffSessions", id), (snap) => {
-    if (!snap.exists()) {
-      if (sessionSeen && !snap.metadata.fromCache) endSessionByAdmin(uid);
-      return;
-    }
-    sessionSeen = true;
-    if ((snap.data() || {}).revoked === true) endSessionByAdmin(uid);
-  }, () => { /* geweigerd: niets doen */ });
-  sessionTimer = window.setInterval(touchSession, 60 * 1000);
-}
-
-function touchSession() {
-  if (!sessionId || document.hidden) return;
-  if (Date.now() - sessionLastTouch < SESSION_TOUCH_MS) return;
-  sessionLastTouch = Date.now();
-  updateDoc(doc(db, "staffSessions", sessionId), { lastActive: serverTimestamp() }).catch(() => {});
-}
-
-function stopSession() {
-  if (sessionUnsub) { try { sessionUnsub(); } catch { /* ignore */ } }
-  sessionUnsub = null;
-  clearInterval(sessionTimer);
-  sessionTimer = 0;
-  sessionId = "";
-}
-
-function endSessionByAdmin(uid) {
-  if (!sessionId) return;
-  writeSessionId(uid, "");
-  stopSession();
-  logoutStaff("Je sessie op dit toestel is beëindigd. Log opnieuw in.");
 }
 
 // --- v3a: onderhoudsscherm via settings/maintenance -------------------------
@@ -721,6 +959,7 @@ function setupUi() {
   setupLightbox();
   setupStaffPages();
   setupUpdateBanner();
+  setupClosingAndFloorPlan();
   applyView(currentView());
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) checkDateChange();
@@ -782,6 +1021,8 @@ function checkDateChange() {
   if (today !== knownDate) {
     knownDate = today;
     maybeGenerate();
+    watchTodayClosingChecks();
+    renderClosing();
   }
 }
 
@@ -833,6 +1074,7 @@ function fillLocationFilter() {
   if (next !== current && locationsLoaded && tasks.length) {
     try { localStorage.setItem(LOCATION_FILTER_KEY, next); } catch { /* ignore */ }
   }
+  updateFloorPlanButtons();
 }
 
 function fillLocationSelect(resetChoice = false) {
@@ -991,7 +1233,7 @@ function taskItemElement(task) {
     el("div", "task-title", task.title || ""),
     el("div", "task-location" + (location ? "" : " hidden"), location),
     el("div", "task-origin" + (origin ? "" : " hidden"), origin),
-    el("div", "task-claim" + (task.claimedBy ? "" : " hidden"), claimLabel(task)),
+    el("div", "task-claim" + (effectiveClaim(task) ? "" : " hidden"), claimLabel(task)),
     el("div", "task-age" + (age ? "" : " hidden"), age)
   );
   main.append(textCol);
@@ -1017,6 +1259,13 @@ function openTask(id) {
   const locEl = document.getElementById("modal-location");
   locEl.textContent = location;
   locEl.hidden = !location;
+  const planBtn = document.getElementById("modal-floorplan-btn");
+  if (planBtn) {
+    const showPlan = Boolean(task.locationId) && hasFloorPlan(task.locationId);
+    planBtn.classList.toggle("hidden", !showPlan);
+    planBtn.hidden = !showPlan;
+    planBtn.onclick = showPlan ? () => openFloorPlan(task.locationId, location) : null;
+  }
   const origin = auditOriginText(task);
   const originEl = document.getElementById("modal-origin");
   if (originEl) {
@@ -1073,7 +1322,7 @@ function openTask(id) {
 
   const actions = document.getElementById("modal-actions");
   actions.replaceChildren();
-  if (task.claimedBy) actions.append(el("p", "task-claim", claimLabel(task)));
+  if (effectiveClaim(task)) actions.append(el("p", "task-claim", claimLabel(task)));
   if (!allowed) {
     // B6: uitleg i.p.v. een ontbrekende knop.
     actions.append(el("p", "form-notice", `Toegewezen aan ${staffAssigneeLabel(task)}: alleen die persoon kan afvinken.`));
@@ -1083,7 +1332,7 @@ function openTask(id) {
     btn.id = "tick-btn";
     btn.onclick = () => guardedToggle(() => markPending(task.id));
     actions.append(btn);
-    if (!task.claimedBy) {
+    if (!effectiveClaim(task)) {
       const claim = el("button", "secondary", "Ik pak deze op");
       claim.type = "button";
       claim.id = "claim-btn";
@@ -1186,7 +1435,7 @@ async function setClaim(id, claim) {
   if (!task || !staff || task.status !== "open" || !canToggle(task)) return;
   try {
     if (claim) {
-      if (task.claimedBy) {
+      if (effectiveClaim(task)) {
         showToast(claimLabel(task) + ".", "error");
         return;
       }
@@ -1998,12 +2247,11 @@ initStaffAuth({
   onLoggedIn(staff) {
     startListeners();
     renderAdminSwitch();
-    startSession(staff);
     restoreDraft();
   },
   onLoggedOut() {
-    stopSession();
     closeModal();
+    closeFloorPlan();
     closeStaffPages();
     stopListeners();
     renderTasks();

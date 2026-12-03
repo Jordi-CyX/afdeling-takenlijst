@@ -1,0 +1,1140 @@
+// STAP 2 (beveiliging) – 2026-11-18
+// - Claimen van een medewerker kan alleen nog met een eenmalige startcode van de admin
+//   (startCodes/{code}, 7 dagen geldig). Naam typen alleen geeft geen toegang meer.
+// - Inactieve medewerkers (active == false) worden geweigerd (isValidStaff).
+// - Optie A: accounts zonder startCode (oude methode) worden voor alles geweigerd (isValidStaff).
+// - Een pincode-resetverzoek blijft alleen een verzoek; het geeft geen toegang.
+// - Foto's moeten data:image/(jpeg|png|webp);base64,... zijn.
+// STAP 3 (veiligheidsaudit 18-11-2026 23:05)
+// - H1/M1: nameIndex alleen nog voor admin; claim = staffAccounts + startCodes (geen loginKey meer).
+//   Een startcode is voor niet-admins alleen te lezen zolang hij ongebruikt en niet verlopen is.
+// - M2: pinResetRequests met willekeurig id, {name 1-60, requestedAt, note <= 200}, alleen aanmaken.
+// - M3/L9: limieten op alle staff-strings/-lijsten/-foto's (foto <= 250000 tekens), datums vandaag +/- 1 dag.
+// - L1: streefdatum in taskMeta/{taskId} (alleen admin + reader).
+// - L2: afvinken alleen eigen taak, "Allen" of niet toegewezen; terugzetten alleen door wie afvinkte.
+// - L3: medewerkers lezen alleen hun eigen employees-doc (geen lijst).
+// STAP 4 (hercontrole 19-11-2026)
+// - M2/N3: resetverzoek alleen samen met pinResetLimits/{uid} (10 min per uid) en
+//   pinResetLimits/_global (60 s en max. 20 per dag voor iedereen samen) in dezelfde batch.
+// - M3: eigen taken en meldingen alleen samen met staffDailyCounters/{employeeId} in dezelfde
+//   batch: max. 10 eigen taken en 5 meldingen per dag per medewerker, 15 s tussen verzendingen.
+//   Dag = kalenderdag in UTC+1 (Amsterdamse wintertijd; in de zomer wisselt de dag om 01:00).
+// - Admin v24: employeeDetails/{employeeId} (extra gegevens per medewerker), alleen admin,
+//   vaste veldenlijst (role, department, workdays, note); geen gevoelige persoonsgegevens.
+//   Afdeling staat alleen hier, niet in employees/{id} (medewerkers en reader lezen dat).
+// BUILD V2 (19-11-2026, zla-build-v2) – zie zla-build-v2-datamodel.md
+// - settings/locations: vaste locatielijst (admin beheert, medewerkers lezen). Eigen taken van
+//   medewerkers MOETEN een locationId uit labels hebben en location == het label.
+// - tasks: urgent (bool) en source (audit-herkomst) alleen via admin; herhaal-instanties kopiëren
+//   locationId/urgent van het sjabloon.
+// - taskCompletions/{taskId}: wie afvinkte en wanneer (alleen admin leest alles; medewerker alleen
+//   het eigen doc; reader niets). Afvinken schrijft geen naam/tijd meer op de taak zelf.
+// - auditConfig (alleen admin), audits (admin schrijft, admin + reader lezen), reader leest reports.
+// V3A DEEL 1 (23-11-2026, admin v28) – zie zla-v3a-data-afspraak.md
+// - settings/maintenance = {enabled, message <= 300, updatedAt}: lezen door iedereen (ook zonder login), schrijven admin.
+// - tasks: claimedBy {employeeId, name} + claimedAt. Medewerker zet alleen zichzelf (open taak, niet door een ander
+//   opgepakt) of haalt de eigen claim weg; de admin mag de claim zetten of weghalen.
+// - auditVariants/{variantId} = {name, compare, active?, order?, version, sections, createdAt?, updatedAt}: alleen admin.
+//   auditConfig/current blijft bestaan (wordt de eerste variant "standaard"; zonder migratie leest de admin-app hem nog).
+// - audits: optioneel variantId, variantName, compare (bool) en ranBy (wie liep); admin mag audits verwijderen.
+// V3B (23-11-2026, admin v29) – zie zla-v3b-data-afspraak.md
+// - settings/locations: optionele map departments {locationId: "sanitair"|"tegels"|"beide"}; items[].department
+//   houdt de admin-app gelijk. Zonder departments blijft alles zichtbaar (en blijft een oude back-up terug te zetten).
+// - staffProfiles/{employeeId} = {department?, canAdmin?, updatedAt}: admin schrijft; de medewerker leest alleen
+//   het eigen doc (get, geldige staff-sessie); de reader niets. canAdmin geeft GEEN rechten: alleen de knop naar ZLA,
+//   die zelf om de admin-login vraagt.
+// V3C (23-11-2026, admin v30) – zie zla-v3c-data-afspraak.md
+// - questionBank/{questionId} = {text 1-200, trigger "ja"|"nee", taskText? <= 120 | followUp? {text, trigger, taskText}
+//   | reasons? (lijst <= 20), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
+//   Alleen een uitbreiding: alle andere regels zijn gelijk aan v3b (a441a4c).
+// V4.0 (03-12-2026, admin v31 / ZL v24) – zie zla-v4-data-afspraak.md. Alleen uitbreidingen t.o.v. v3c (617f990):
+// - B5: questionBank valideert reasons[] per item ({id <= 40, label 1-60, taskText 1-120}), followUp.text 1-200 en precies
+//   één soort (taskText | followUp | reasons).
+// - closingChecklists/{scopeId} (sluitchecklist per pad of afdeling): admin schrijft; medewerkers en reader lezen.
+// - closingChecks/{date}_{scopeId} = {date, scopeId, items {itemId: {by, at}}, updatedAt}: medewerker vinkt per schrijfactie
+//   precies één item van vandaag aan (by = eigen employeeId, at = servertijd) of haalt alleen het eigen vinkje weg.
+// - floorPlans/{locationId}: plattegrond als data-URL (<= 600000 tekens) in Firestore; get voor medewerkers, list alleen admin.
+//   settings/locations krijgt optioneel plans {locationId: ms}.
+// - B1/V7: isClaimToggle laat de toegewezen persoon ook oppakken als een oude claim van een ander blijft hangen.
+// - Inloggen met afdelingscode + naam + pincode (Jordi 10:37, aanbeveling A, code per afdeling): settings/loginAccess
+//   (alleen admin) en loginLookup/{sha256} (get voor elke ingelogde/anonieme gebruiker op een exacte sleutel, geen list,
+//   geen naam in het doc; alleen admin schrijft).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.uid == "Of3mAU2qJeczN6NDUfkgT73kfJn1";
+    }
+
+    function isReader() {
+      return isSignedIn() && request.auth.uid == "2xZjAuMgnYUjMg6Mg4ivPhEOIFr2";
+    }
+
+    function employeeDoc(employeeId) {
+      return get(/databases/$(database)/documents/employees/$(employeeId));
+    }
+
+    function employeePinVersion(data) {
+      return ("pinVersion" in data && data.pinVersion is int) ? data.pinVersion : 0;
+    }
+
+    function staffAccountPath() {
+      return /databases/$(database)/documents/staffAccounts/$(request.auth.uid);
+    }
+
+    function staffAccount() {
+      return get(staffAccountPath()).data;
+    }
+
+    function staffEmployeeId() {
+      return staffAccount().employeeId;
+    }
+
+    function staffEmployee() {
+      return employeeDoc(staffEmployeeId()).data;
+    }
+
+    function isActiveEmployee(data) {
+      return data.get("active", true) != false;
+    }
+
+    function isValidStaff() {
+      return isSignedIn()
+        && exists(staffAccountPath())
+        && staffAccount().employeeId is string
+        && isStartCodeFormat(staffAccount().get("startCode", null))
+        && exists(/databases/$(database)/documents/employees/$(staffEmployeeId()))
+        && isActiveEmployee(staffEmployee())
+        && employeePinVersion(staffEmployee()) == staffAccount().pinVersion;
+    }
+
+    // Startcode: 10 tekens uit A-Z en 2-9 zonder 0, O, 1, I en L (doc id = code, hoofdletters).
+    function isStartCodeFormat(code) {
+      return code is string && code.matches("^[A-HJKMNP-Z2-9]{10}$");
+    }
+
+    function startCodePath(code) {
+      return /databases/$(database)/documents/startCodes/$(code);
+    }
+
+    function expectedStartCodeEmail(employeeId, pinVersion, code) {
+      return ("emp-" + employeeId + "-v" + string(pinVersion) + "-" + code.lower() + "@zeiklijst.app").lower();
+    }
+
+    function tokenEmailIs(expected) {
+      return request.auth.token.email is string
+        && request.auth.token.email.lower() == expected;
+    }
+
+    // ISO-datum/tijd zoals new Date().toISOString(), max 40 tekens.
+    function isIsoDateTime(s) {
+      return s is string
+        && s.size() <= 40
+        && s.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+\\-][0-9]{2}:[0-9]{2})$");
+    }
+
+    // Kalenderdag (UTC-middernacht) van een string die begint met YYYY-MM-DD.
+    function dayOf(s) {
+      let p = s.split("T")[0].split("-");
+      return timestamp.date(int(p[0]), int(p[1]), int(p[2]));
+    }
+
+    // Dag ligt tussen (vandaag - daysBack) en (vandaag + daysAhead), met 1 dag marge voor tijdzones.
+    function isNearToday(s, daysBack, daysAhead) {
+      return dayOf(s) >= request.time - duration.value(daysBack + 1, "d")
+        && dayOf(s) <= request.time + duration.value(daysAhead, "d");
+    }
+
+    // Maximale fotogrootte (tekens van de data-URL), ca. 180 KB beeld. Gelijk aan ZL v19.
+    function maxPhotoChars() {
+      return 250000;
+    }
+
+    // Alleen veilige foto's: data:image/(jpeg|png|webp);base64,...
+    function isSafePhoto(p, maxSize) {
+      return p is string
+        && p.size() <= maxSize
+        && p.matches("^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$");
+    }
+
+    function isActiveTemplate(tpl) {
+      return !("paused" in tpl) || tpl.paused == false;
+    }
+
+    function templateMatches(task, tpl) {
+      return task.title == tpl.title
+        && task.description == tpl.description
+        && task.assigneeId == (("assigneeId" in tpl) ? tpl.assigneeId : "")
+        && task.assigneeName == (("assigneeName" in tpl) ? tpl.assigneeName : "")
+        && (("location" in task) ? task.location : "") == (("location" in tpl) ? tpl.location : "")
+        && task.photos == (("photos" in tpl) ? tpl.photos : [])
+        && task.get("locationId", "") == tpl.get("locationId", "")
+        && task.get("urgent", false) == tpl.get("urgent", false);
+    }
+
+    function isValidOccurrenceId(taskId, data) {
+      return data.recurringId is string
+        && data.occurrenceDate is string
+        && data.occurrenceDate.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        && data.recurringId.size() <= 100
+        && taskId == data.recurringId + "_" + data.occurrenceDate;
+    }
+
+    function hasAllowedTaskKeys(data) {
+      return data.keys().hasOnly([
+        "title",
+        "description",
+        "assigneeId",
+        "assigneeName",
+        "status",
+        "createdAt",
+        "pendingAt",
+        "pendingBy",
+        "completedAt",
+        "recurringId",
+        "occurrenceDate",
+        "photos",
+        "location",
+        "locationId",
+        "urgent"
+      ]);
+    }
+
+    function isValidRecurringInstance(taskId) {
+      let data = request.resource.data;
+      let recId = data.recurringId;
+      let recPath = /databases/$(database)/documents/recurring/$(recId);
+      return isValidOccurrenceId(taskId, data)
+        && hasAllowedTaskKeys(data)
+        && data.status == "open"
+        && data.title is string
+        && data.description is string
+        && data.assigneeId is string
+        && data.assigneeName is string
+        && isIsoDateTime(data.createdAt)
+        && isNearToday(data.createdAt, 1, 1)
+        && isNearToday(data.occurrenceDate, 1, 1)
+        && (!("pendingAt" in data) || data.pendingAt == null)
+        && (!("pendingBy" in data) || data.pendingBy == null)
+        && (!("completedAt" in data) || data.completedAt == null)
+        && data.photos is list
+        && data.photos.size() <= 4
+        && (!("location" in data) || data.location is string)
+        && exists(recPath)
+        && isActiveTemplate(get(recPath).data)
+        && templateMatches(data, get(recPath).data);
+    }
+
+    function pendingByEmployeeIdCleared() {
+      return !("pendingByEmployeeId" in request.resource.data)
+        || request.resource.data.pendingByEmployeeId == null;
+    }
+
+    // L2: alleen eigen taak, taak voor "Allen" of niet-toegewezen taak.
+    function isOwnOrSharedTask() {
+      return resource.data.get("assigneeId", "") in [staffEmployeeId(), "ALLEN", "", null];
+    }
+
+    function taskPath(taskId) {
+      return /databases/$(database)/documents/tasks/$(taskId);
+    }
+
+    function completionPath(taskId) {
+      return /databases/$(database)/documents/taskCompletions/$(taskId);
+    }
+
+    // Build v2: nieuwe afvinkingen dragen geen naam of tijd meer op de taak (alles in
+    // taskCompletions/{taskId}); oude pendingAt/pendingBy/pendingByEmployeeId mogen alleen weg.
+    function pendingFieldsCleared() {
+      let d = request.resource.data;
+      return isNullOrMissing(d, "pendingAt")
+        && isNullOrMissing(d, "pendingBy")
+        && isNullOrMissing(d, "pendingByEmployeeId");
+    }
+
+    // Terugzetten: eigen completion-doc (wordt in dezelfde batch gewist), of een oude afvinking
+    // zonder completion-doc met pendingByEmployeeId == eigen of null (zoals voorheen).
+    function mayUntick(taskId) {
+      return exists(completionPath(taskId))
+        ? get(completionPath(taskId)).data.employeeId == staffEmployeeId()
+        : resource.data.get("pendingByEmployeeId", null) in [staffEmployeeId(), null];
+    }
+
+    function isStatusToggle(taskId) {
+      return isOwnOrSharedTask()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["status", "pendingAt", "pendingBy", "pendingByEmployeeId"])
+        && pendingFieldsCleared()
+        && (
+          (
+            resource.data.status == "open"
+            && request.resource.data.status == "pending"
+            && existsAfter(completionPath(taskId))
+            && getAfter(completionPath(taskId)).data.employeeId == staffEmployeeId()
+            && getAfter(completionPath(taskId)).data.at == request.time
+          )
+          || (
+            resource.data.status == "pending"
+            && request.resource.data.status == "open"
+            && !existsAfter(completionPath(taskId))
+            && mayUntick(taskId)
+          )
+        );
+    }
+
+    function isNullOrMissing(data, key) {
+      return !(key in data) || data[key] == null;
+    }
+
+    function isValidStaffTaskCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          "title",
+          "description",
+          "location",
+          "locationId",
+          "assigneeId",
+          "assigneeName",
+          "status",
+          "createdAt",
+          "photos",
+          "createdByRole",
+          "createdByEmployeeId",
+          "createdByName",
+          "adminReview",
+          "recurringId",
+          "occurrenceDate",
+          "pendingAt",
+          "pendingBy",
+          "completedAt"
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && (!("description" in data) || (data.description is string && data.description.size() <= 2000))
+        && isValidLocationRef(data)
+        // Toewijzing (19-11, eigenaar 12:20): de maker zelf (met eigen naam) of "Allen".
+        // Een collega toewijzen kan een medewerker niet.
+        && ((data.assigneeId == staffEmployeeId() && data.assigneeName == staffEmployee().name)
+          || (data.assigneeId == "ALLEN" && data.assigneeName == "Allen"))
+        && data.status == "open"
+        && isIsoDateTime(data.createdAt)
+        && isNearToday(data.createdAt, 1, 1)
+        && (!("photos" in data) || (
+          data.photos is list
+          && data.photos.size() <= 1
+          && (data.photos.size() == 0 || isSafePhoto(data.photos[0], maxPhotoChars()))
+        ))
+        && data.createdByRole == "staff"
+        && data.createdByEmployeeId == staffEmployeeId()
+        && data.createdByName == staffEmployee().name
+        && data.adminReview == "nieuw"
+        && isNullOrMissing(data, "recurringId")
+        && isNullOrMissing(data, "occurrenceDate")
+        && isNullOrMissing(data, "pendingAt")
+        && isNullOrMissing(data, "pendingBy")
+        && isNullOrMissing(data, "completedAt");
+    }
+
+    // Build v2: vaste locatielijst. labels = { id: label } van de ACTIEVE locaties.
+    function locationsPath() {
+      return /databases/$(database)/documents/settings/locations;
+    }
+
+    function isLocationIdFormat(id) {
+      return id is string && id.matches("^[a-z0-9-]{1,30}$");
+    }
+
+    function isValidLocationRef(data) {
+      return "locationId" in data
+        && isLocationIdFormat(data.locationId)
+        && exists(locationsPath())
+        && data.locationId in get(locationsPath()).data.labels
+        && data.get("location", "") == get(locationsPath()).data.labels[data.locationId];
+    }
+
+    function isSafeId(s) {
+      return s is string && s.matches("^[A-Za-z0-9_-]{1,40}$");
+    }
+
+    // source = { type: "audit", auditId, auditDate: "YYYY-MM-DD", locationId, questionId, reasonId? }
+    function isValidSource(src) {
+      return src is map
+        && src.keys().hasOnly(["type", "auditId", "auditDate", "locationId", "questionId", "reasonId"])
+        && src.keys().hasAll(["type", "auditId", "auditDate", "locationId", "questionId"])
+        && src.type == "audit"
+        && isSafeId(src.auditId)
+        && src.auditDate is string
+        && src.auditDate.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        && isLocationIdFormat(src.locationId)
+        && isSafeId(src.questionId)
+        && (!("reasonId" in src) || isSafeId(src.reasonId));
+    }
+
+    // Admin blijft vrij in taken (import/beheer), maar de nieuwe velden moeten de juiste vorm hebben.
+    function hasValidAdminTaskFields() {
+      let d = request.resource.data;
+      return (!("urgent" in d) || d.urgent is bool)
+        && (!("source" in d) || isValidSource(d.source))
+        && (!("locationId" in d) || isLocationIdFormat(d.locationId))
+        && (!("claimedBy" in d) || d.claimedBy == null || isValidClaimShape(d.claimedBy))
+        && (!("claimedAt" in d) || d.claimedAt == null || d.claimedAt is timestamp);
+    }
+
+    // V3A: "Ik pak deze op". claimedBy = {employeeId, name}, claimedAt = servertijd.
+    function isValidClaimShape(c) {
+      return c is map
+        && c.keys().hasOnly(["employeeId", "name"])
+        && c.keys().hasAll(["employeeId", "name"])
+        && c.employeeId is string
+        && c.employeeId.size() <= 60
+        && c.name is string
+        && c.name.size() <= 60;
+    }
+
+    function currentClaimEmployeeId() {
+      return (("claimedBy" in resource.data) && resource.data.claimedBy is map)
+        ? resource.data.claimedBy.get("employeeId", null) : null;
+    }
+
+    // Medewerker: zichzelf zetten (open taak, nog niet door een ander opgepakt) of de eigen claim weghalen.
+    function isClaimToggle() {
+      let d = request.resource.data;
+      return isOwnOrSharedTask()
+        && d.diff(resource.data).affectedKeys().hasOnly(["claimedBy", "claimedAt"])
+        && (
+          (
+            resource.data.status == "open"
+            // V4 (B1, V7): ook als de claimhouder niet meer de toegewezen persoon is en de aanvrager dat wel is.
+            && (currentClaimEmployeeId() in [null, staffEmployeeId()]
+              || (resource.data.get("assigneeId", "") == staffEmployeeId()
+                && currentClaimEmployeeId() != resource.data.get("assigneeId", "")))
+            && d.claimedBy == {"employeeId": staffEmployeeId(), "name": staffEmployee().name}
+            && d.claimedAt == request.time
+          )
+          || (
+            currentClaimEmployeeId() == staffEmployeeId()
+            && isNullOrMissing(d, "claimedBy")
+            && isNullOrMissing(d, "claimedAt")
+          )
+        );
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isAdmin() || isValidStaff() || isReader();
+      allow create: if (isAdmin() && hasValidAdminTaskFields())
+        || (isValidStaff() && isValidRecurringInstance(taskId))
+        || (isValidStaff() && isValidStaffTaskCreate() && counterBumpedFor("task", taskId));
+      allow update: if (isAdmin() && hasValidAdminTaskFields())
+        || (isValidStaff() && isStatusToggle(taskId))
+        || (isValidStaff() && isClaimToggle());
+      allow delete: if isAdmin();
+    }
+
+    // Build v2: wie afvinkte en wanneer. Alleen de admin leest alles; een medewerker leest alleen
+    // zijn eigen doc (query where employeeId == eigen id); de reader niets.
+    // Schrijven door een medewerker kan alleen samen met de taak in dezelfde batch:
+    // aanmaken bij open -> pending, wissen bij pending -> open (alleen het eigen doc).
+    function isValidCompletionWrite(taskId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["employeeId", "name", "at"])
+        && d.keys().hasAll(["employeeId", "name", "at"])
+        && d.employeeId == staffEmployeeId()
+        && d.name is string
+        && d.name.size() <= 60
+        && d.name == staffEmployee().name
+        && d.at == request.time
+        && exists(taskPath(taskId))
+        && get(taskPath(taskId)).data.status == "open"
+        && getAfter(taskPath(taskId)).data.status == "pending";
+    }
+
+    function isValidCompletionDelete(taskId) {
+      return resource.data.employeeId == staffEmployeeId()
+        && exists(taskPath(taskId))
+        && get(taskPath(taskId)).data.status == "pending"
+        && getAfter(taskPath(taskId)).data.status == "open";
+    }
+
+    match /taskCompletions/{taskId} {
+      allow get, list: if isAdmin() || (isValidStaff() && resource.data.employeeId == staffEmployeeId());
+      allow create, update: if isAdmin() || (isValidStaff() && isValidCompletionWrite(taskId));
+      allow delete: if isAdmin() || (isValidStaff() && isValidCompletionDelete(taskId));
+    }
+
+    // Build v2: settings/locations = { items: [{id, label, order, active}], labels: {id: label}, updatedAt }.
+    // De admin-app houdt items en labels gelijk (regels kunnen een lijst van maps niet doorlopen).
+    function isValidLocationsDoc() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["items", "labels", "departments", "plans", "updatedAt"])
+        && d.keys().hasAll(["items", "labels", "updatedAt"])
+        && d.items is list
+        && d.items.size() >= 1
+        && d.items.size() <= 50
+        && d.labels is map
+        && d.labels.size() <= 50
+        && (!("departments" in d) || (d.departments is map
+          && d.departments.size() <= 50
+          && d.departments.values().toSet().hasOnly(["sanitair", "tegels", "beide"])))
+        // V4: index van plattegronden {locationId: updatedAt in ms}.
+        && (!("plans" in d) || (d.plans is map && d.plans.size() <= 50))
+        && d.updatedAt == request.time;
+    }
+
+    // V3A: settings/maintenance = {enabled, message (<= 300, optioneel), updatedAt}.
+    function isValidMaintenanceDoc() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["enabled", "message", "updatedAt"])
+        && d.keys().hasAll(["enabled", "updatedAt"])
+        && d.enabled is bool
+        && (!("message" in d) || (d.message is string && d.message.size() <= 300))
+        && d.updatedAt == request.time;
+    }
+
+    match /settings/{docId} {
+      // V3A: het onderhoudsdoc is voor iedereen leesbaar, ook vóór het inloggen.
+      allow get: if docId == "maintenance" || (docId == "locations" && (isAdmin() || isValidStaff()))
+        || (docId == "loginAccess" && isAdmin());
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && (
+        (docId == "locations" && isValidLocationsDoc())
+        || (docId == "maintenance" && isValidMaintenanceDoc())
+        || (docId == "loginAccess" && isValidLoginAccessDoc())
+      );
+    }
+
+    // Build v2: vragenlijst en ronde (alleen admin). De diepe validatie doet de admin-app.
+    function isValidAuditConfig() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["version", "updatedAt", "sections"])
+        && d.keys().hasAll(["version", "updatedAt", "sections"])
+        && d.version is int
+        && d.version >= 1
+        && d.updatedAt == request.time
+        && d.sections is list
+        && d.sections.size() <= 50;
+    }
+
+    match /auditConfig/{configId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && configId == "current" && isValidAuditConfig();
+    }
+
+    // Build v2: audits (concept "bezig" of "afgerond"). Admin schrijft; admin en reader lezen.
+    function isValidAudit() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          "status", "auditDate", "startedAt", "updatedAt", "completedAt", "configVersion",
+          "sections", "taskIds", "taskCount", "notesCount", "score",
+          "variantId", "variantName", "compare", "ranBy"
+        ])
+        && d.keys().hasAll(["status", "auditDate", "startedAt", "updatedAt", "sections"])
+        && d.status in ["bezig", "afgerond"]
+        && d.auditDate is string
+        && d.auditDate.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        && d.startedAt is timestamp
+        && d.updatedAt == request.time
+        && d.sections is list
+        && d.sections.size() <= 50
+        && (!("completedAt" in d) || d.completedAt == null || d.completedAt is timestamp)
+        && (!("configVersion" in d) || d.configVersion is int)
+        && (!("taskIds" in d) || (d.taskIds is list && d.taskIds.size() <= 500))
+        && (!("taskCount" in d) || d.taskCount is int)
+        && (!("notesCount" in d) || d.notesCount is int)
+        && (!("score" in d) || d.score is map)
+        && (!("variantId" in d) || isSafeId(d.variantId))
+        && (!("variantName" in d) || (d.variantName is string && d.variantName.size() <= 60))
+        && (!("compare" in d) || d.compare is bool)
+        && (!("ranBy" in d) || (d.ranBy is string && d.ranBy.size() <= 60));
+    }
+
+    // V3A: audit-varianten (alleen admin). De diepe validatie van de vragen doet de admin-app.
+    function isValidAuditVariant(variantId) {
+      let d = request.resource.data;
+      return isSafeId(variantId)
+        && d.keys().hasOnly(["name", "compare", "active", "order", "version", "sections", "createdAt", "updatedAt"])
+        && d.keys().hasAll(["name", "compare", "version", "sections", "updatedAt"])
+        && d.name is string
+        && d.name.trim().size() >= 1
+        && d.name.size() <= 60
+        && d.compare is bool
+        && (!("active" in d) || d.active is bool)
+        && (!("order" in d) || d.order is int)
+        && d.version is int
+        && d.version >= 1
+        && d.sections is list
+        && d.sections.size() <= 50
+        && (!("createdAt" in d) || d.createdAt is timestamp)
+        && d.updatedAt == request.time;
+    }
+
+    match /auditVariants/{variantId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidAuditVariant(variantId);
+    }
+
+    // V3C: standaardvragen (vragenbank), alleen admin. De diepe validatie van de vraag doet de admin-app.
+    function isValidBankQuestion(questionId) {
+      let d = request.resource.data;
+      return isSafeId(questionId)
+        && d.keys().hasOnly(["text", "trigger", "taskText", "followUp", "reasons", "createdAt", "updatedAt"])
+        && d.keys().hasAll(["text", "trigger", "updatedAt"])
+        && d.text is string
+        && d.text.trim().size() >= 1
+        && d.text.size() <= 200
+        && d.trigger in ["ja", "nee"]
+        && (!("taskText" in d) || (d.taskText is string && d.taskText.size() <= 120))
+        && (!("followUp" in d) || (d.followUp is map
+          && d.followUp.keys().hasOnly(["text", "trigger", "taskText"])
+          && d.followUp.text is string && d.followUp.text.size() <= 200
+          && d.followUp.trigger in ["ja", "nee"]
+          && d.followUp.taskText is string && d.followUp.taskText.size() <= 120))
+        && (!("reasons" in d) || (d.reasons is list && d.reasons.size() >= 1 && d.reasons.size() <= 10))
+        // V4 (B5): inhoud van reasons[] en followUp, en precies één soort vraag.
+        && bankKindCount(d) == 1
+        && (!("taskText" in d) || d.taskText.trim().size() >= 1)
+        && (!("followUp" in d) || (d.followUp.text.trim().size() >= 1 && d.followUp.taskText.trim().size() >= 1))
+        && (!("reasons" in d) || areValidReasons(d.reasons))
+        && (!("createdAt" in d) || d.createdAt is timestamp)
+        && d.updatedAt == request.time;
+    }
+
+    function bankKindCount(d) {
+      return (("taskText" in d) ? 1 : 0) + (("followUp" in d) ? 1 : 0) + (("reasons" in d) ? 1 : 0);
+    }
+
+    // Eén keuze: alleen id/label/taskText (geen map → hasOnly faalt → false).
+    function isValidReason(r) {
+      return r.keys().hasOnly(["id", "label", "taskText"])
+        && r.id is string && r.id.size() <= 40
+        && r.label is string && r.label.trim().size() >= 1 && r.label.size() <= 60
+        && r.taskText is string && r.taskText.trim().size() >= 1 && r.taskText.size() <= 120;
+    }
+
+    // V4: maximaal 10 keuzes per standaardvraag (Firestore begrenst het aantal expressies per verzoek;
+    // 10 volledig gecontroleerde keuzes past ruim, 20 niet). Elk item apart gecontroleerd.
+    function areValidReasons(l) {
+      return (l.size() <= 0 || isValidReason(l[0])) && (l.size() <= 1 || isValidReason(l[1])) && (l.size() <= 2 || isValidReason(l[2])) && (l.size() <= 3 || isValidReason(l[3])) && (l.size() <= 4 || isValidReason(l[4]))
+        && (l.size() <= 5 || isValidReason(l[5])) && (l.size() <= 6 || isValidReason(l[6])) && (l.size() <= 7 || isValidReason(l[7])) && (l.size() <= 8 || isValidReason(l[8])) && (l.size() <= 9 || isValidReason(l[9]));
+    }
+
+    match /questionBank/{questionId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidBankQuestion(questionId);
+    }
+
+    match /audits/{auditId} {
+      allow read: if isAdmin() || isReader();
+      allow create, update: if isAdmin() && isSafeId(auditId) && isValidAudit();
+      allow delete: if isAdmin();
+    }
+
+    match /recurring/{recurringId} {
+      allow read: if isAdmin() || isValidStaff();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // L1: streefdatum en andere adminvelden per taak; medewerkers kunnen dit niet lezen.
+    match /taskMeta/{taskId} {
+      allow read: if isAdmin() || isReader();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // L3: medewerkers lezen alleen hun eigen medewerker-doc (ook als inactief), met een geldig
+    // staffAccount (zelfde employeeId, geldige startCode, pinVersion klopt). Geen lijst.
+    function isOwnEmployeeDoc(employeeId) {
+      return isSignedIn()
+        && exists(staffAccountPath())
+        && staffAccount().employeeId == employeeId
+        && isStartCodeFormat(staffAccount().get("startCode", null))
+        && staffAccount().pinVersion == employeePinVersion(resource.data);
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isAdmin() || isReader() || isOwnEmployeeDoc(employeeId);
+      allow list: if isAdmin() || isReader();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // V3B: afdeling en adminknop per medewerker. Niet in employees/ (de reader leest die allemaal).
+    function isValidStaffProfile(employeeId) {
+      let d = request.resource.data;
+      return exists(/databases/$(database)/documents/employees/$(employeeId))
+        && d.keys().hasOnly(["department", "canAdmin", "updatedAt"])
+        && d.keys().hasAll(["updatedAt"])
+        && (!("canAdmin" in d) || d.canAdmin is bool)
+        && (!("department" in d) || d.department in ["sanitair", "tegels", "beide"])
+        && d.updatedAt == request.time;
+    }
+
+    match /staffProfiles/{employeeId} {
+      allow get: if isAdmin() || (isValidStaff() && staffEmployeeId() == employeeId);
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidStaffProfile(employeeId);
+    }
+
+    // Admin v24: extra gegevens per medewerker. Alleen admin (niet staff, niet de reader),
+    // apart van employees/{id} omdat medewerkers hun eigen employees-doc en de reader alle
+    // employees-docs kunnen lezen. Alle velden behalve updatedAt zijn optioneel (leeg = weglaten).
+    function isValidEmployeeDetails(employeeId) {
+      let data = request.resource.data;
+      return exists(/databases/$(database)/documents/employees/$(employeeId))
+        && data.keys().hasOnly(["role", "department", "workdays", "note", "updatedAt"])
+        && data.updatedAt == request.time
+        && (!("role" in data) || (data.role is string && data.role.trim().size() >= 1 && data.role.size() <= 40))
+        && (!("department" in data) || (data.department is string && data.department.trim().size() >= 1 && data.department.size() <= 40))
+        && (!("workdays" in data) || (data.workdays is list
+          && data.workdays.size() <= 7
+          && data.workdays.toSet().size() == data.workdays.size()
+          && data.workdays.toSet().hasOnly([0, 1, 2, 3, 4, 5, 6])))
+        && (!("note" in data) || (data.note is string && data.note.size() <= 500));
+    }
+
+    match /employeeDetails/{employeeId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidEmployeeDetails(employeeId);
+    }
+
+    // H1/M1: nameIndex is alleen nog voor de admin (medewerkers gebruiken het niet meer).
+    match /nameIndex/{nameKey} {
+      allow read, write: if isAdmin();
+    }
+
+    match /staffAccounts/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || isValidStaffAccountCreate(uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // Stap 1 van de claim-batch: staffAccounts/{uid} = {employeeId, pinVersion, startCode}.
+    function isValidStaffAccountCreate(uid) {
+      let data = request.resource.data;
+      return isSignedIn()
+        && request.auth.uid == uid
+        && data.keys().hasOnly(["employeeId", "pinVersion", "startCode"])
+        && data.employeeId is string
+        && data.pinVersion is int
+        && isStartCodeFormat(data.startCode)
+        && exists(startCodePath(data.startCode))
+        && get(startCodePath(data.startCode)).data.used == false
+        && get(startCodePath(data.startCode)).data.expiresAt > request.time
+        && get(startCodePath(data.startCode)).data.employeeId == data.employeeId
+        && get(startCodePath(data.startCode)).data.pinVersion == data.pinVersion
+        && exists(/databases/$(database)/documents/employees/$(data.employeeId))
+        && isActiveEmployee(employeeDoc(data.employeeId).data)
+        && employeePinVersion(employeeDoc(data.employeeId).data) == data.pinVersion
+        && tokenEmailIs(expectedStartCodeEmail(data.employeeId, data.pinVersion, data.startCode))
+        && getAfter(startCodePath(data.startCode)).data.used == true
+        && getAfter(startCodePath(data.startCode)).data.usedBy == uid;
+    }
+
+    // Niet-admins: alleen een ongebruikte, niet-verlopen code opvragen (doc-id = code).
+    match /startCodes/{code} {
+      allow get: if isAdmin()
+        || (isSignedIn() && resource.data.used == false && resource.data.expiresAt > request.time);
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isStartCodeClaim(code);
+    }
+
+    // Stap 2 van de claim-batch: {used:true, usedBy: uid, usedAt: request.time}.
+    function isStartCodeClaim(code) {
+      let after = getAfter(staffAccountPath()).data;
+      return isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["used", "usedBy", "usedAt"])
+        && resource.data.used == false
+        && resource.data.expiresAt > request.time
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt == request.time
+        && existsAfter(staffAccountPath())
+        && after.startCode == code
+        && after.employeeId == resource.data.employeeId
+        && after.pinVersion == resource.data.pinVersion;
+    }
+
+    // M2: verzoek met willekeurig id, alleen aanmaken, nooit overschrijven.
+    // De admin koppelt de naam zelf aan een medewerker.
+    // M2/N3 (stap 4): alleen in een batch die ook pinResetLimits/{uid} en pinResetLimits/_global
+    // bijwerkt (wachttijd, zie isValidPinResetLimitWrite).
+    match /pinResetRequests/{requestId} {
+      allow read, delete: if isAdmin();
+      allow create: if isSignedIn() && isValidPinResetCreate(requestId) && resetLimitsBumpedFor(requestId);
+    }
+
+    // Wachttijd tussen resetverzoeken (servertijd, dus geen last van verkeerde klokken).
+    function pinResetUidCooldown() {
+      return duration.value(600, "s");
+    }
+
+    function pinResetGlobalCooldown() {
+      return duration.value(60, "s");
+    }
+
+    function pinResetLimitPath(limitId) {
+      return /databases/$(database)/documents/pinResetLimits/$(limitId);
+    }
+
+    function pinResetRequestPath(requestId) {
+      return /databases/$(database)/documents/pinResetRequests/$(requestId);
+    }
+
+    function limitPointsTo(limitId, requestId) {
+      return existsAfter(pinResetLimitPath(limitId))
+        && getAfter(pinResetLimitPath(limitId)).data.lastAt == request.time
+        && getAfter(pinResetLimitPath(limitId)).data.requestId == requestId;
+    }
+
+    function resetLimitsBumpedFor(requestId) {
+      return limitPointsTo(request.auth.uid, requestId) && limitPointsTo("_global", requestId);
+    }
+
+    function pinResetGlobalPerDay() {
+      return 20;
+    }
+
+    // Gedeeld door beide limietdocs: koppeling aan precies dit nieuwe verzoek, servertijd.
+    function isLimitBoundToNewRequest(data) {
+      return data.lastAt == request.time
+        && data.requestId is string
+        && data.requestId.matches("^[A-Za-z0-9]{16,40}$")
+        && !exists(pinResetRequestPath(data.requestId))
+        && existsAfter(pinResetRequestPath(data.requestId));
+    }
+
+    // pinResetLimits/{uid} = { lastAt: serverTimestamp(), requestId }. Pas na 600 s opnieuw.
+    function isValidPinResetUidLimitWrite(limitId) {
+      let data = request.resource.data;
+      return limitId == request.auth.uid
+        && data.keys().hasOnly(["lastAt", "requestId"])
+        && data.keys().hasAll(["lastAt", "requestId"])
+        && isLimitBoundToNewRequest(data)
+        && (resource == null || resource.data.lastAt + pinResetUidCooldown() <= request.time);
+    }
+
+    // pinResetLimits/_global = { lastAt: serverTimestamp(), requestId, day: int, count: int }.
+    // Voor alle aanvragers samen: pas na 60 s opnieuw en max. 20 per dag (dag zoals staffDayNumber).
+    function isValidPinResetGlobalLimitWrite() {
+      let data = request.resource.data;
+      let today = staffDayNumber();
+      let prevCount = (resource != null && resource.data.get("day", -1) == today)
+        ? resource.data.get("count", 0) : 0;
+      return data.keys().hasOnly(["lastAt", "requestId", "day", "count"])
+        && data.keys().hasAll(["lastAt", "requestId", "day", "count"])
+        && isLimitBoundToNewRequest(data)
+        && data.day is int
+        && data.day == today
+        && data.count is int
+        && data.count == prevCount + 1
+        && data.count <= pinResetGlobalPerDay()
+        && (resource == null || resource.data.lastAt + pinResetGlobalCooldown() <= request.time);
+    }
+
+    function isValidPinResetLimitWrite(limitId) {
+      return isSignedIn()
+        && (limitId == "_global" ? isValidPinResetGlobalLimitWrite() : isValidPinResetUidLimitWrite(limitId));
+    }
+
+    match /pinResetLimits/{limitId} {
+      allow get: if isAdmin() || (isSignedIn() && (limitId == request.auth.uid || limitId == "_global"));
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() || isValidPinResetLimitWrite(limitId);
+    }
+
+    // M3 (stap 4): dagteller per medewerker voor eigen taken en meldingen.
+    // staffDailyCounters/{employeeId} = { day: int, tasks: int, reports: int, lastAt: timestamp,
+    //   lastType: "task" | "report", lastId: string }
+    function maxStaffTasksPerDay() {
+      return 10;
+    }
+
+    function maxStaffReportsPerDay() {
+      return 5;
+    }
+
+    function staffSubmitCooldown() {
+      return duration.value(15, "s");
+    }
+
+    // Dagnummer = floor((ms sinds 1970 + 1 uur) / 1 dag): kalenderdag in UTC+1.
+    function staffDayNumber() {
+      return math.floor((request.time.toMillis() + 3600000) / 86400000);
+    }
+
+    function staffCounterPath(employeeId) {
+      return /databases/$(database)/documents/staffDailyCounters/$(employeeId);
+    }
+
+    function collectionDocPath(kind, docId) {
+      return kind == "task"
+        ? /databases/$(database)/documents/tasks/$(docId)
+        : /databases/$(database)/documents/reports/$(docId);
+    }
+
+    // Aan te roepen bij het aanmaken van een taak/melding: de teller in dezelfde batch wijst ernaar.
+    function counterBumpedFor(kind, docId) {
+      let path = staffCounterPath(staffEmployeeId());
+      return existsAfter(path)
+        && getAfter(path).data.lastAt == request.time
+        && getAfter(path).data.lastType == kind
+        && getAfter(path).data.lastId == docId;
+    }
+
+    function isValidCounterWrite(employeeId) {
+      let data = request.resource.data;
+      let today = staffDayNumber();
+      let isNew = resource == null;
+      let sameDay = !isNew && resource.data.get("day", -1) == today;
+      let prevTasks = sameDay ? resource.data.get("tasks", 0) : 0;
+      let prevReports = sameDay ? resource.data.get("reports", 0) : 0;
+      return isValidStaff()
+        && staffEmployeeId() == employeeId
+        && data.keys().hasOnly(["day", "tasks", "reports", "lastAt", "lastType", "lastId"])
+        && data.keys().hasAll(["day", "tasks", "reports", "lastAt", "lastType", "lastId"])
+        && data.day is int
+        && data.day == today
+        && data.tasks is int
+        && data.reports is int
+        && data.lastAt == request.time
+        && (isNew || resource.data.lastAt + staffSubmitCooldown() <= request.time)
+        && data.lastId is string
+        && data.lastId.matches("^[A-Za-z0-9]{16,40}$")
+        && data.lastType in ["task", "report"]
+        && (
+          (
+            data.lastType == "task"
+            && data.tasks == prevTasks + 1
+            && data.reports == prevReports
+            && data.tasks <= maxStaffTasksPerDay()
+          )
+          || (
+            data.lastType == "report"
+            && data.reports == prevReports + 1
+            && data.tasks == prevTasks
+            && data.reports <= maxStaffReportsPerDay()
+          )
+        )
+        && !exists(collectionDocPath(data.lastType, data.lastId))
+        && existsAfter(collectionDocPath(data.lastType, data.lastId));
+    }
+
+    match /staffDailyCounters/{employeeId} {
+      allow get: if isAdmin() || (isValidStaff() && staffEmployeeId() == employeeId);
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() || isValidCounterWrite(employeeId);
+    }
+
+    // ---------- V4.0: sluitchecklist (afgestemd met ZL, zl-v4-afstemming-zla.md V1-V3, V6) ----------
+    // Sjabloon closingChecklists/{scopeId}: scopeId = locationId (pad) of "sanitair"/"tegels" (afdeling).
+    function isClosingScope(scopeType, scopeId) {
+      return scopeId is string
+        && (
+          (scopeType == "pad" && isLocationIdFormat(scopeId) && !(scopeId in ["sanitair", "tegels"]))
+          || (scopeType == "afdeling" && scopeId in ["sanitair", "tegels"])
+        );
+    }
+
+    function closingChecklistPath(scopeId) {
+      return /databases/$(database)/documents/closingChecklists/$(scopeId);
+    }
+
+    function isValidClosingChecklist(scopeId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["scopeType", "scopeId", "title", "items", "itemIds", "active", "order", "updatedAt"])
+        && d.keys().hasAll(["scopeType", "scopeId", "title", "items", "itemIds", "active", "updatedAt"])
+        && d.scopeId == scopeId
+        && isClosingScope(d.scopeType, scopeId)
+        && d.title is string
+        && d.title.trim().size() >= 1
+        && d.title.size() <= 60
+        && d.items is list
+        && d.items.size() >= 1
+        && d.items.size() <= 30
+        && d.itemIds is list
+        && d.itemIds.size() == d.items.size()
+        && d.itemIds.toSet().size() == d.itemIds.size()
+        && d.active is bool
+        && (!("order" in d) || d.order is int)
+        && d.updatedAt == request.time;
+    }
+
+    match /closingChecklists/{scopeId} {
+      allow read: if isAdmin() || isValidStaff() || isReader();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidClosingChecklist(scopeId);
+    }
+
+    // Afvinken per dag: closingChecks/{date}_{scopeId} = {date, scopeId, items: {itemId: {by, at}}, updatedAt}.
+    // by = employeeId (geen naam). Medewerker: per schrijfactie precies één item, alleen voor vandaag.
+    function isClosingCheckBase(checkId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["date", "scopeId", "items", "updatedAt"])
+        && d.keys().hasAll(["date", "scopeId", "items", "updatedAt"])
+        && d.date is string
+        && d.date.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        && d.scopeId is string
+        && d.scopeId.matches("^[a-z0-9-]{1,30}$")
+        && checkId == d.date + "_" + d.scopeId
+        && d.items is map
+        && d.items.size() <= 30
+        && d.updatedAt == request.time;
+    }
+
+    function ownClosingTick() {
+      return {"by": staffEmployeeId(), "at": request.time};
+    }
+
+    function isActiveChecklistItem(scopeId, itemId) {
+      return exists(closingChecklistPath(scopeId))
+        && get(closingChecklistPath(scopeId)).data.active == true
+        && itemId in get(closingChecklistPath(scopeId)).data.itemIds;
+    }
+
+    function isClosingCheckCreate(checkId) {
+      let d = request.resource.data;
+      return isClosingCheckBase(checkId)
+        && isNearToday(d.date, 0, 1)
+        && d.items.size() == 1
+        && isActiveChecklistItem(d.scopeId, d.items.keys()[0])
+        && d.items[d.items.keys()[0]] == ownClosingTick();
+    }
+
+    function isClosingCheckUpdate(checkId) {
+      let d = request.resource.data;
+      let old = resource.data;
+      let added = d.items.keys().removeAll(old.items.keys());
+      let removed = old.items.keys().removeAll(d.items.keys());
+      return isClosingCheckBase(checkId)
+        && isNearToday(d.date, 0, 1)
+        && d.diff(old).affectedKeys().hasOnly(["items", "updatedAt"])
+        && d.items.diff(old.items).affectedKeys().size() == 1
+        && (
+          (added.size() == 1 && isActiveChecklistItem(d.scopeId, added[0]) && d.items[added[0]] == ownClosingTick())
+          || (removed.size() == 1 && old.items[removed[0]].get("by", null) == staffEmployeeId())
+        );
+    }
+
+    // Lezen zonder datumgrens (alleen employeeIds en tijden; een query met where date >= ... blijft dan toegestaan).
+    match /closingChecks/{checkId} {
+      allow read: if isAdmin() || isValidStaff() || isReader();
+      allow delete: if isAdmin();
+      allow create: if (isAdmin() && isClosingCheckBase(checkId)) || (isValidStaff() && isClosingCheckCreate(checkId));
+      allow update: if (isAdmin() && isClosingCheckBase(checkId)) || (isValidStaff() && isClosingCheckUpdate(checkId));
+    }
+
+    // ---------- V4.0: plattegrond per pad (V4: data-URL in Firestore, Spark zonder Storage) ----------
+    // floorPlans/{locationId}; settings/locations.plans = {locationId: updatedAt-ms} is de index voor ZL.
+    function isValidFloorPlan(locationId) {
+      let d = request.resource.data;
+      return isLocationIdFormat(locationId)
+        && d.keys().hasOnly(["locationId", "image", "caption", "updatedAt"])
+        && d.keys().hasAll(["locationId", "image", "updatedAt"])
+        && d.locationId == locationId
+        && d.image is string
+        && d.image.size() <= 600000
+        && d.image.matches("^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
+        && (!("caption" in d) || (d.caption is string && d.caption.size() <= 120))
+        && d.updatedAt == request.time;
+    }
+
+    match /floorPlans/{locationId} {
+      allow get: if isAdmin() || isValidStaff();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidFloorPlan(locationId);
+    }
+
+    // ---------- V4.0: inloggen met afdelingscode + naam + pincode (Jordi 03-12 10:37: aanbeveling A, code per afdeling) ----------
+    // settings/loginAccess = {sanitair?: {code, rotatedAt}, tegels?: {code, rotatedAt}, updatedAt}: alleen admin.
+    // De admin-app heeft de code zelf nodig om loginLookup opnieuw te berekenen (hernoemen, reset), dus geen hash.
+    function isLoginCodeEntry(e) {
+      return e is map
+        && e.keys().hasOnly(["code", "rotatedAt"])
+        && e.keys().hasAll(["code", "rotatedAt"])
+        && e.code is string
+        && e.code.matches("^[A-HJKMNP-Z2-9]{8}$")
+        && e.rotatedAt is timestamp;
+    }
+
+    function isValidLoginAccessDoc() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["sanitair", "tegels", "updatedAt"])
+        && d.keys().hasAll(["updatedAt"])
+        && (!("sanitair" in d) || isLoginCodeEntry(d.sanitair))
+        && (!("tegels" in d) || isLoginCodeEntry(d.tegels))
+        && (!("sanitair" in d) || !("tegels" in d) || d.sanitair.code != d.tegels.code)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidLoginLookup(id) {
+      let d = request.resource.data;
+      return id.matches("^[0-9a-f]{64}$")
+        && d.keys().hasOnly(["employeeId", "pinVersion", "loginKey", "updatedAt"])
+        && d.keys().hasAll(["employeeId", "pinVersion", "loginKey", "updatedAt"])
+        && d.employeeId is string
+        && d.employeeId.size() <= 60
+        && exists(/databases/$(database)/documents/employees/$(d.employeeId))
+        && d.pinVersion is int
+        && d.pinVersion == employeePinVersion(employeeDoc(d.employeeId).data)
+        && d.loginKey is string
+        && d.loginKey.matches("^[a-hjkmnp-z2-9]{10}$")
+        && d.updatedAt == request.time;
+    }
+
+    // Alleen een exacte sleutel opvragen (sha256 van code + naam); geen lijst voor niet-admins, geen naam in het doc.
+    match /loginLookup/{id} {
+      allow get: if isSignedIn() && id.matches("^[0-9a-f]{64}$");
+      // list alleen voor de admin (opruimen van verweesde sleutels na hernoemen/vernieuwen); niemand anders kan lijsten.
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidLoginLookup(id);
+    }
+
+    function isValidPinResetCreate(requestId) {
+      let data = request.resource.data;
+      return requestId.matches("^[A-Za-z0-9]{16,40}$")
+        && data.keys().hasOnly(["name", "requestedAt", "note"])
+        && data.keys().hasAll(["name", "requestedAt"])
+        && data.name is string
+        && data.name.trim().size() >= 1
+        && data.name.size() <= 60
+        && data.requestedAt == request.time
+        && (!("note" in data) || (data.note is string && data.note.size() <= 200));
+    }
+
+    function isValidReportCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          "description",
+          "photo",
+          "employeeId",
+          "employeeName",
+          "createdAt",
+          "appVersion",
+          "device",
+          "status"
+        ])
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 1000
+        && (!("photo" in data) || isSafePhoto(data.photo, maxPhotoChars()))
+        && data.employeeId == staffEmployeeId()
+        && data.employeeName == staffEmployee().name
+        && data.createdAt == request.time
+        && data.appVersion is string
+        && data.appVersion.size() <= 40
+        && data.device is string
+        && data.device.size() <= 300
+        && data.status == "nieuw";
+    }
+
+    match /reports/{reportId} {
+      // Build v2: de reader (ochtendoverzicht) leest de inhoud van meldingen.
+      allow read: if isAdmin() || isReader();
+      allow update, delete: if isAdmin();
+      allow create: if isValidStaff() && isValidReportCreate() && counterBumpedFor("report", reportId);
+    }
+  }
+}

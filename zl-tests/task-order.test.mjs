@@ -1,6 +1,6 @@
 // node zl-tests/task-order.test.mjs  (geen emulator nodig)
 import assert from "node:assert/strict";
-import { sortTasks, isVisibleForDepartment, locationDepartment } from "../task-order.js";
+import { sortTasks, isVisibleForDepartment, locationDepartment, isStaleClaim, effectiveClaim } from "../task-order.js";
 
 let passed = 0;
 const t = (name, fn) => { fn(); passed++; console.log("ok -", name); };
@@ -57,6 +57,17 @@ t("v3b: extra afdelingsgevallen", () => {
   assert.equal(isVisibleForDepartment({ locationId: "p15" }, "tegels", me, settings), false, "afdeling via departments-map");
   assert.equal(isVisibleForDepartment({ locationId: "nieuw" }, "tegels", me, settings), true, "pad zonder afdeling");
   assert.equal(isVisibleForDepartment({ locationId: "p19" }, "tegels", me, null), true, "geen locatielijst");
+});
+
+t("B1: claim is verouderd na herverdelen naar een ander, niet bij Allen of eigen claim", () => {
+  const stale = { assigneeId: "emp-b", claimedBy: { employeeId: "emp-a", name: "A" } };
+  assert.equal(isStaleClaim(stale), true);
+  assert.equal(effectiveClaim(stale), null);
+  assert.equal(isStaleClaim({ assigneeId: "emp-a", claimedBy: { employeeId: "emp-a", name: "A" } }), false);
+  assert.equal(isStaleClaim({ assigneeId: "ALLEN", claimedBy: { employeeId: "emp-a", name: "A" } }), false);
+  assert.equal(isStaleClaim({ assigneeId: "", claimedBy: { employeeId: "emp-a", name: "A" } }), false);
+  assert.equal(isStaleClaim({ assigneeId: "emp-b" }), false);
+  assert.equal(effectiveClaim({ assigneeId: "emp-b", claimedBy: { employeeId: "emp-b", name: "B" } }).employeeId, "emp-b");
 });
 
 console.log(`${passed} geslaagd, 0 gefaald`);
