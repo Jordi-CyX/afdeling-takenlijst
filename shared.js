@@ -323,7 +323,8 @@ export function normalizeTemplate(id, data) {
     createdAt: toIso(d.createdAt || d.created) || "",
     location: typeof d.location === "string" ? d.location : "",
     locationId: typeof d.locationId === "string" ? d.locationId : "",
-    urgent: d.urgent === true
+    urgent: d.urgent === true,
+    lastGeneratedFor: normalizeGeneratedDate(d.lastGeneratedFor)
   };
 }
 
@@ -381,7 +382,10 @@ export function serializeTemplate(template) {
     paused: Boolean(template.paused),
     createdAt: template.createdAt || new Date().toISOString(),
     ...(template.locationId ? { locationId: template.locationId } : {}),
-    urgent: template.urgent === true
+    urgent: template.urgent === true,
+    ...(normalizeGeneratedDate(template.lastGeneratedFor)
+      ? { lastGeneratedFor: normalizeGeneratedDate(template.lastGeneratedFor) }
+      : {})
   };
 }
 
@@ -440,15 +444,66 @@ export function hasOpenInstance(templateId, tasks) {
   );
 }
 
+// Laatst aangemaakte occurrenceDate (YYYY-MM-DD) op het sjabloon, of leeg.
+// Onafhankelijk van of de instantie nog bestaat (goedkeuren = verwijderen).
+export function normalizeGeneratedDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+}
+
+export function alreadyGeneratedFor(template, due) {
+  const prev = normalizeGeneratedDate(template && template.lastGeneratedFor);
+  const d = normalizeGeneratedDate(due);
+  return Boolean(prev && d && prev >= d);
+}
+
+// Welke occurrence nu aangemaakt moet worden, of null. B2 blijft gelden.
+// lastGeneratedFor voorkomt een tweede aanmaak van dezelfde periode na verwijderen.
+export function dueInstanceToCreate(template, tasks, todayStr) {
+  if (!template || !template.id || template.paused) return null;
+  const due = latestDueOnOrBefore(template, todayStr);
+  if (!due) return null;
+  if (alreadyGeneratedFor(template, due)) return null;
+  const id = `${template.id}_${due}`;
+  const list = Array.isArray(tasks) ? tasks : [];
+  if (list.some((t) => t && (t.id === id || (t.recurringId === template.id && t.occurrenceDate === due)))) {
+    return null;
+  }
+  if (hasOpenInstance(template.id, list)) return null;
+  return { id, due };
+}
+
+async function createDueInstanceDoc(template, payload, id, due) {
+  const ref = doc(db, "tasks", id);
+  const tplRef = doc(db, "recurring", template.id);
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const tplSnap = await tx.get(tplRef);
+      const liveLast = normalizeGeneratedDate(
+        (tplSnap.exists() && tplSnap.data() && tplSnap.data().lastGeneratedFor)
+        || (template && template.lastGeneratedFor)
+      );
+      if (alreadyGeneratedFor({ lastGeneratedFor: liveLast }, due)) return;
+      if (!snap.exists()) tx.set(ref, payload);
+      if (tplSnap.exists() && (!liveLast || due > liveLast)) {
+        tx.update(tplRef, { lastGeneratedFor: due });
+      }
+    });
+  } catch {
+    // Regels staan staff-update van lastGeneratedFor mogelijk nog niet toe: alleen de taak.
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists()) return;
+      tx.set(ref, payload);
+    });
+  }
+}
+
 export async function generateDueInstances(templates, tasks) {
   const today = amsterdamDateKey();
   for (const template of templates) {
-    if (template.paused) continue;
-    const due = latestDueOnOrBefore(template, today);
-    if (!due) continue;
-    const id = `${template.id}_${due}`;
-    if (tasks.some((t) => t.id === id || (t.recurringId === template.id && t.occurrenceDate === due))) continue;
-    if (hasOpenInstance(template.id, tasks)) continue;
+    const plan = dueInstanceToCreate(template, tasks, today);
+    if (!plan) continue;
     const payload = serializeTask({
       title: template.title,
       description: template.description,
@@ -464,16 +519,11 @@ export async function generateDueInstances(templates, tasks) {
       pendingBy: null,
       completedAt: null,
       recurringId: template.id,
-      occurrenceDate: due
+      occurrenceDate: plan.due
     });
     try {
       assertDocSize(payload);
-      const ref = doc(db, "tasks", id);
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (snap.exists()) return;
-        tx.set(ref, payload);
-      });
+      await createDueInstanceDoc(template, payload, plan.id, plan.due);
     } catch {
       // Rules, offline, or race: ignore; another client or a retry will handle it.
     }

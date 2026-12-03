@@ -51,6 +51,10 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Achtergrondstrepen (ZL + ZLA, dezelfde variabelen).
+     Patroon over de lichtgrijze basis (--bg-card). Kaarten en tekst blijven effen. */
+  --bg-stripes: repeating-linear-gradient(45deg, transparent 0 14px, rgba(0,0,0,.035) 14px 20px);
 }
 
 * { box-sizing: border-box; }
@@ -277,7 +281,8 @@ main {
 
 section,
 #completed-section {
-  background: var(--bg-card);
+  background-color: var(--bg-card);
+  background-image: var(--bg-stripes);
   padding: 1.2rem;
   border-radius: var(--radius);
   margin-bottom: 1.25rem;
@@ -1551,7 +1556,8 @@ input:focus, textarea:focus, select:focus, button:focus-visible {
   margin: 0;
 }
 .guest-app .closing-section {
-  background: var(--bg-card);
+  background-color: var(--bg-card);
+  background-image: var(--bg-stripes);
   border-radius: var(--radius);
   padding: 0.6rem 0.85rem 0.85rem;
   box-shadow: var(--shadow);
@@ -1662,4 +1668,12 @@ input:focus, textarea:focus, select:focus, button:focus-visible {
   display: block;
   max-width: 100%;
   height: auto;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  section,
+  #completed-section,
+  .guest-app .closing-section {
+    background-image: none;
+  }
 }
