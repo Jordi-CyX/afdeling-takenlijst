@@ -1,4 +1,5 @@
 // Versioned URL so an HTTP-cached app-version.js can never give a new worker the old cache name.
+// Iconen ververst (stempel-lettertype Rubik Distressed, ?v=24-2); cache blijft zeiklijst-v24.
 importScripts("./app-version.js?v=24");
 const CACHE_NAME = self.APP_CACHE_NAME || "zeiklijst-v24";
 const FIREBASE_SDK = "12.6.0";
