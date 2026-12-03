@@ -29,11 +29,11 @@
   }
 }
   </script>
-  <link rel="manifest" href="manifest.webmanifest?v=24-2">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=24-2">
-  <link rel="icon" href="favicon.ico?v=24-2" sizes="any">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=24-2">
-  <link rel="stylesheet" href="styles.css?v=24">
+  <link rel="manifest" href="manifest.webmanifest?v=25">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=25">
+  <link rel="icon" href="favicon.ico?v=25" sizes="any">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=25">
+  <link rel="stylesheet" href="styles.css?v=25">
 </head>
 <body class="guest-app is-locked">
   <header>
@@ -75,9 +75,10 @@
 
   <div id="maintenance-screen" class="maintenance-screen hidden" role="alert" aria-live="assertive">
     <div class="login-screen-card staff-login-card maintenance-card">
-      <img src="logo.png?v=24" alt="" class="maintenance-logo" width="120" height="120">
+      <img src="logo.png?v=25" alt="" class="maintenance-logo" width="120" height="120">
       <h2>Zeiklijst is even in onderhoud</h2>
       <p id="maintenance-message" class="maintenance-message">Probeer het straks opnieuw.</p>
+      <p id="maintenance-until" class="maintenance-until hidden" hidden></p>
       <p class="made-by">Made by Jordi-CyX</p>
     </div>
   </div>
@@ -155,8 +156,9 @@
         </label>
         <label>
           Toelichting (optioneel)
-          <textarea id="staff-reset-note" name="reset-note" maxlength="200" rows="3"></textarea>
+          <textarea id="staff-reset-note" name="reset-note" maxlength="200" rows="3" aria-describedby="reset-privacy"></textarea>
         </label>
+        <p id="reset-privacy" class="privacy-warning"><span class="privacy-warning-icon" aria-hidden="true">!</span><span>Zet hier geen telefoonnummers of andere persoonlijke info.</span></p>
         <p id="staff-reset-notice" class="form-notice hidden" role="status"></p>
         <p id="staff-reset-error" class="form-error hidden" role="alert"></p>
         <div class="form-actions">
@@ -171,8 +173,6 @@
   <main>
     <div id="filter-chips" class="filter-chips" role="toolbar" aria-label="Filter taken">
       <button type="button" class="chip" data-filter="all">Alles</button>
-      <button type="button" class="chip" data-filter="mine">Mijn taken</button>
-      <button type="button" class="chip" data-filter="allen">Allen</button>
       <button type="button" class="chip" data-filter="pending">Ter controle</button>
     </div>
     <div class="location-filter-row">
@@ -210,7 +210,6 @@
       <p id="modal-location" hidden></p>
       <button type="button" id="modal-floorplan-btn" class="text-btn hidden" hidden>Plattegrond</button>
       <p id="modal-origin" class="task-origin hidden"></p>
-      <p id="modal-assignee"></p>
       <div id="modal-status"></div>
       <div id="modal-rejection" class="rejection-note hidden"></div>
       <div id="modal-description"></div>
@@ -256,22 +255,16 @@
         </label>
         <label>
           Beschrijving
-          <textarea id="add-task-description-input" name="description" maxlength="2000" rows="4"></textarea>
+          <textarea id="add-task-description-input" name="description" maxlength="2000" rows="4" aria-describedby="add-task-privacy"></textarea>
         </label>
+        <p id="add-task-privacy" class="privacy-warning"><span class="privacy-warning-icon" aria-hidden="true">!</span><span>Zet hier geen namen, telefoonnummers of persoonlijke info, en fotografeer geen personen.</span></p>
         <div class="file-picker">
           <span class="file-picker-caption">Foto</span>
-          <input type="file" id="add-task-photo" name="photo" class="file-picker-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="add-task-photo-name">
+          <input type="file" id="add-task-photo" name="photo" class="file-picker-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="add-task-photo-name add-task-privacy">
           <label for="add-task-photo" class="file-picker-button">Foto kiezen</label>
           <span id="add-task-photo-name" class="file-picker-name">Geen foto gekozen</span>
         </div>
         <div id="add-task-photo-preview" class="photo-preview hidden"></div>
-        <fieldset class="assignee-choice">
-          <legend>Toegewezen aan</legend>
-          <div id="add-task-assignee-choice" class="assignee-segments" role="radiogroup" aria-label="Toegewezen aan">
-            <button type="button" class="assignee-segment is-active" role="radio" aria-checked="true" tabindex="0" data-assignee="self" id="add-task-assignee-self">Mijzelf</button>
-            <button type="button" class="assignee-segment" role="radio" aria-checked="false" tabindex="-1" data-assignee="allen" id="add-task-assignee-allen">Allen</button>
-          </div>
-        </fieldset>
         <p id="add-task-error" class="form-error hidden"></p>
         <div class="form-actions">
           <button type="submit">Toevoegen</button>
@@ -288,12 +281,13 @@
       <form id="report-form" class="staff-sheet-form">
         <label>
           Omschrijving
-          <textarea id="report-description" name="description" maxlength="1000" rows="6" required></textarea>
+          <textarea id="report-description" name="description" maxlength="1000" rows="6" required aria-describedby="report-privacy"></textarea>
         </label>
         <p id="report-count" class="char-count">0 / 1000</p>
+        <p id="report-privacy" class="privacy-warning"><span class="privacy-warning-icon" aria-hidden="true">!</span><span>Zet hier geen namen, telefoonnummers of persoonlijke info, en fotografeer geen personen.</span></p>
         <div class="file-picker">
           <span class="file-picker-caption">Foto of screenshot</span>
-          <input type="file" id="report-photo" name="photo" class="file-picker-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="report-photo-name">
+          <input type="file" id="report-photo" name="photo" class="file-picker-input" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="report-photo-name report-privacy">
           <label for="report-photo" class="file-picker-button">Foto kiezen</label>
           <span id="report-photo-name" class="file-picker-name">Geen foto gekozen</span>
         </div>
@@ -317,7 +311,7 @@
 
   <div id="app-version-label" class="app-version-label" title="App-versie" hidden></div>
 
-  <script src="app-version.js?v=24"></script>
-  <script type="module" src="app.js?v=24"></script>
+  <script src="app-version.js?v=25"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>

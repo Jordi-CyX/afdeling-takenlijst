@@ -21,13 +21,13 @@ export function locationDepartment(locationId, settings) {
   return hit ? normalizeDepartment(hit.department) : "";
 }
 
-// Punt 3: persoonlijk toegewezen altijd; geen afdeling of "beide" ziet alles;
+// Punt 3 (V4.1 zonder toewijzing): geen afdeling of "beide" ziet alles;
 // taken zonder locatie ziet iedereen; pad zonder afdeling of "beide" ziet iedereen.
-export function isVisibleForDepartment(task, staffDepartment, employeeId, settings) {
+// Een oud assigneeId-veld op de taak telt niet meer mee.
+export function isVisibleForDepartment(task, staffDepartment, settings) {
   const dept = normalizeDepartment(staffDepartment);
   if (!dept || dept === "beide") return true;
   if (!task) return false;
-  if (employeeId && String(task.assigneeId || "") === String(employeeId)) return true;
   if (!task.locationId) return true;
   const taskDept = locationDepartment(task.locationId, settings);
   if (!taskDept || taskDept === "beide") return true;
@@ -58,16 +58,11 @@ export function sortTasks(list, settings, tiebreak = () => "") {
   });
 }
 
-// V4 B1: een claim is verouderd als de taak aan iemand anders is toegewezen
-// (niet "Allen" en niet zonder toewijzing). In de UI telt die claim niet mee.
-export function isStaleClaim(task) {
-  if (!task || !task.claimedBy || !task.claimedBy.employeeId) return false;
-  const assigneeId = task.assigneeId == null ? "" : String(task.assigneeId);
-  if (assigneeId === "ALLEN" || assigneeId === "") return false;
-  return String(task.claimedBy.employeeId) !== assigneeId;
-}
-
+// V4.1: toewijzen is weg, dus een claim is nooit meer "verouderd" door een andere toewijzing.
+// effectiveClaim geeft de claim terug als die een geldige employeeId heeft (ook op oude
+// documenten met een assigneeId-veld), anders null.
 export function effectiveClaim(task) {
-  if (!task || isStaleClaim(task)) return null;
-  return task.claimedBy || null;
+  if (!task || !task.claimedBy || typeof task.claimedBy !== "object") return null;
+  const id = task.claimedBy.employeeId;
+  return typeof id === "string" && id ? task.claimedBy : null;
 }

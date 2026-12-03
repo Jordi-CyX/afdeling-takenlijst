@@ -13,7 +13,7 @@ import {
   normalizeName,
   compressImage,
   isSafeImageDataUrl
-} from "./shared.js?v=24";
+} from "./shared.js?v=25";
 import { serverTimestamp, onSnapshot, deleteField, query, where, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { auth } from "./firebase-init.js";
 import {
@@ -21,9 +21,10 @@ import {
   initStaffAuth,
   logoutStaff,
   setStaffDisplayName
-} from "./staff-auth.js?v=24";
-import { sendWithStaffCounter } from "./limits.js?v=24";
-import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment, effectiveClaim } from "./task-order.js?v=24";
+} from "./staff-auth.js?v=25";
+import { sendWithStaffCounter } from "./limits.js?v=25";
+import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment, effectiveClaim } from "./task-order.js?v=25";
+import { isMaintenanceActive, maintenanceEndMs, returnLabel, msUntilEnd } from "./maintenance-timer.js?v=25";
 
 // v3b/v4: afdelingen en schakelknop aan. Sessiecode (staffSessions) is in v4 verwijderd.
 const FEATURES = Object.freeze({ departments: true, adminSwitch: true });
@@ -64,7 +65,8 @@ const FILTER_KEY = "zeiklijst-filter";
 const LOCATION_FILTER_KEY = "zeiklijst-location-filter";
 const LOCATION_NONE_FILTER = "__none__";
 const LOCATION_NONE_FILTER_LEGACY = "other";
-const FILTERS = new Set(["all", "mine", "allen", "pending"]);
+// V4.1: toewijzen is weg; alleen "Alles" en "Ter controle". Oude keuzes (mine/allen/unassigned) worden "all".
+const FILTERS = new Set(["all", "pending"]);
 const LOCATION_UNSET_MSG = "Locatielijst nog niet ingesteld, vraag de beheerder";
 
 const TITLE_MAX = 120;
@@ -110,7 +112,7 @@ const REPORT = {
 };
 
 function appVersion() {
-  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v24";
+  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v25";
 }
 
 // Visible label from the cache name, e.g. "zeiklijst-v20" -> "v20".
@@ -162,8 +164,8 @@ function claimLabel(task) {
 
 function visibleForMe(task) {
   if (!FEATURES.departments) return true;
-  const staff = getCurrentStaff();
-  return isVisibleForDepartment(task, ownProfile.department, staff && staff.employeeId, locationSettings);
+  // V4.1: geen toewijzing meer; alleen het afdelingsfilter op pad.
+  return isVisibleForDepartment(task, ownProfile.department, locationSettings);
 }
 
 function locationItems() {
@@ -288,47 +290,18 @@ function isRecurring(task) {
 }
 
 function currentFilter() {
-  let value = localStorage.getItem(FILTER_KEY) || "mine";
-  if (value === "unassigned") value = "allen";
-  return FILTERS.has(value) ? value : "mine";
+  const value = localStorage.getItem(FILTER_KEY) || "all";
+  return FILTERS.has(value) ? value : "all";
 }
 
 function setFilter(value) {
-  const next = FILTERS.has(value) ? value : "mine";
+  const next = FILTERS.has(value) ? value : "all";
   localStorage.setItem(FILTER_KEY, next);
   renderTasks();
 }
 
-// Staff display/filter: empty, null, missing or ALLEN is shown as Allen.
-function isAllen(task) {
-  if (!task) return true;
-  const id = task.assigneeId == null ? "" : String(task.assigneeId).trim();
-  if (!id || id === "ALLEN") return true;
-  return (task.assigneeName || "").trim().toLowerCase() === "allen";
-}
-
-function staffAssigneeLabel(task) {
-  if (isAllen(task)) return "Allen";
-  const name = (task && task.assigneeName || "").trim();
-  return name || "Allen";
-}
-
-function isMine(task) {
-  if (isAllen(task)) return true;
-  const staff = getCurrentStaff();
-  if (!staff) return false;
-  const me = normalizeName(staff.name);
-  if (me && (normalizeName(task.assigneeName) === me || normalizeName(task.pendingBy) === me)) {
-    return true;
-  }
-  return Boolean(staff.employeeId) && task.assigneeId === staff.employeeId;
-}
-
 function matchesFilter(task, filter) {
-  if (filter === "all") return true;
   if (filter === "pending") return task.status === "pending";
-  if (filter === "allen") return isAllen(task);
-  if (filter === "mine") return isMine(task);
   return true;
 }
 
@@ -891,21 +864,59 @@ function renderAdminSwitch() {
 // Leesbaar vóór inloggen; geweigerd of ontbrekend doc = app gewoon bruikbaar.
 let maintenanceUnsub = null;
 let maintenanceRetry = 0;
+// V4.1: onderhoudstimer. Laatst ontvangen doc + lokale timers, zodat ZL na endsAt vanzelf
+// weer werkt, ook zonder nieuwe snapshot (ZLA dicht of offline).
+let maintenanceData = null;
+let maintenanceEndTimer = 0;
+let maintenanceTick = 0;
 
 function applyMaintenance(data) {
-  const on = Boolean(data && data.enabled === true);
+  maintenanceData = data || null;
+  evaluateMaintenance();
+}
+
+function evaluateMaintenance() {
+  const data = maintenanceData;
+  const now = Date.now();
+  const on = isMaintenanceActive(data, now);
   const screen = document.getElementById("maintenance-screen");
   const msg = document.getElementById("maintenance-message");
+  const until = document.getElementById("maintenance-until");
   if (msg) {
     const text = on ? String(data.message || "").trim().slice(0, 300) : "";
     msg.textContent = text || "Probeer het straks opnieuw.";
+  }
+  const end = on ? maintenanceEndMs(data) : null;
+  if (until) {
+    const label = end != null ? returnLabel(end, now) : "";
+    until.textContent = label;
+    until.classList.toggle("hidden", !label);
+    until.hidden = !label;
   }
   if (screen) {
     screen.classList.toggle("hidden", !on);
     screen.hidden = !on;
   }
   document.body.classList.toggle("is-maintenance", on);
+  scheduleMaintenanceCheck(on ? msUntilEnd(data, now) : null, on);
 }
+
+function scheduleMaintenanceCheck(delay, on) {
+  clearTimeout(maintenanceEndTimer);
+  maintenanceEndTimer = 0;
+  if (delay != null) maintenanceEndTimer = window.setTimeout(evaluateMaintenance, delay);
+  // Vangnet (slaapstand, verzette klok): elke 30 s opnieuw zolang onderhoud aan staat.
+  if (on && !maintenanceTick) {
+    maintenanceTick = window.setInterval(evaluateMaintenance, 30 * 1000);
+  } else if (!on && maintenanceTick) {
+    clearInterval(maintenanceTick);
+    maintenanceTick = 0;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && maintenanceData) evaluateMaintenance();
+});
 
 function watchMaintenance() {
   if (maintenanceUnsub) { try { maintenanceUnsub(); } catch { /* ignore */ } }
@@ -913,7 +924,7 @@ function watchMaintenance() {
   maintenanceUnsub = onSnapshot(doc(db, "settings", "maintenance"), (snap) => {
     applyMaintenance(snap.exists() ? snap.data() : null);
   }, () => {
-    // Geweigerd/offline: laatst bekende stand houden en later opnieuw proberen.
+    // Geweigerd/offline: laatst bekende stand houden (de eindtijd blijft lokaal tellen) en later opnieuw proberen.
     maintenanceUnsub = null;
     maintenanceRetry = window.setTimeout(watchMaintenance, 60 * 1000);
   });
@@ -1217,7 +1228,6 @@ function rejectionByLabel(by) {
 function taskItemElement(task) {
   const location = taskLocationText(task);
   const origin = auditOriginText(task);
-  const assignee = staffAssigneeLabel(task);
   const age = formatRelativeAge(task.createdAt);
 
   const item = el("div", "task-item");
@@ -1243,7 +1253,7 @@ function taskItemElement(task) {
     row.append(...badges);
     main.append(row);
   }
-  item.append(main, el("div", "task-assignee", assignee));
+  item.append(main);
   return item;
 }
 
@@ -1272,7 +1282,6 @@ function openTask(id) {
     originEl.textContent = origin;
     originEl.classList.toggle("hidden", !origin);
   }
-  document.getElementById("modal-assignee").textContent = "Toegewezen aan: " + staffAssigneeLabel(task);
   document.getElementById("modal-status").replaceChildren(...badgeElements(task));
 
   const rejectionEl = document.getElementById("modal-rejection");
@@ -1324,8 +1333,7 @@ function openTask(id) {
   actions.replaceChildren();
   if (effectiveClaim(task)) actions.append(el("p", "task-claim", claimLabel(task)));
   if (!allowed) {
-    // B6: uitleg i.p.v. een ontbrekende knop.
-    actions.append(el("p", "form-notice", `Toegewezen aan ${staffAssigneeLabel(task)}: alleen die persoon kan afvinken.`));
+    actions.append(el("p", "form-notice", "Log opnieuw in om deze taak af te vinken."));
   } else if (task.status === "open") {
     const btn = el("button", "success", "Markeer als gedaan");
     btn.type = "button";
@@ -1399,13 +1407,12 @@ function showToast(text, type) {
   }, 4000);
 }
 
-// L2: staff may only tick/untick their own or Allen tasks
-// (same condition ZLA's isStatusToggle enforces; empty assigneeId counts as Allen).
+// V4.1: toewijzen is weg; iedere ingelogde medewerker mag elke taak afvinken en oppakken.
+// Oude documenten kunnen assigneeId nog hebben; dat veld wordt genegeerd. Weigeren de
+// regels het toch (oude toewijzing nog niet opgeruimd), dan volgt een neutrale melding.
 function canToggle(task) {
   const staff = getCurrentStaff();
-  if (!staff || !task) return false;
-  const assigneeId = task.assigneeId == null ? "" : String(task.assigneeId);
-  return assigneeId === staff.employeeId || assigneeId === "ALLEN" || assigneeId === "";
+  return Boolean(staff && staff.employeeId && task);
 }
 
 // Untick only with an own taskCompletions doc, or (if that doc is missing)
@@ -1683,48 +1690,6 @@ function closeStaffPages() {
   closePage("report-page");
 }
 
-function selectedAddTaskAssignee() {
-  const allen = document.getElementById("add-task-assignee-allen");
-  return allen && allen.getAttribute("aria-checked") === "true" ? "allen" : "self";
-}
-
-function setAddTaskAssignee(value) {
-  const forAllen = value === "allen";
-  const selfBtn = document.getElementById("add-task-assignee-self");
-  const allenBtn = document.getElementById("add-task-assignee-allen");
-  if (selfBtn) {
-    selfBtn.classList.toggle("is-active", !forAllen);
-    selfBtn.setAttribute("aria-checked", String(!forAllen));
-    selfBtn.tabIndex = forAllen ? -1 : 0;
-  }
-  if (allenBtn) {
-    allenBtn.classList.toggle("is-active", forAllen);
-    allenBtn.setAttribute("aria-checked", String(forAllen));
-    allenBtn.tabIndex = forAllen ? 0 : -1;
-  }
-}
-
-function bindAddTaskAssigneeChoice() {
-  const group = document.getElementById("add-task-assignee-choice");
-  if (!group) return;
-  group.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-assignee]");
-    if (!btn || !group.contains(btn)) return;
-    setAddTaskAssignee(btn.getAttribute("data-assignee"));
-  });
-  group.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const next = (event.key === "ArrowRight" || event.key === "ArrowDown" || event.key === "End")
-      ? "allen"
-      : "self";
-    setAddTaskAssignee(next);
-    const focusId = next === "allen" ? "add-task-assignee-allen" : "add-task-assignee-self";
-    const focusBtn = document.getElementById(focusId);
-    if (focusBtn) focusBtn.focus();
-  });
-}
-
 function openAddTaskPage() {
   const staff = getCurrentStaff();
   if (!staff) {
@@ -1743,7 +1708,6 @@ function openAddTaskPage() {
   setFormError("add-task-error", "");
   fillLocationSelect(true);
   if (!locationsReady()) setFormError("add-task-error", LOCATION_UNSET_MSG);
-  setAddTaskAssignee("self");
   const page = document.getElementById("add-task-page");
   if (page) page.classList.remove("hidden");
   const title = document.getElementById("add-task-title-input");
@@ -1866,7 +1830,6 @@ async function onAddTaskSubmit(event) {
       if (dataUrl) photos.push(dataUrl);
     }
     const name = officialStaffName();
-    const forAllen = selectedAddTaskAssignee() === "allen";
     const F = STAFF_TASK;
     // dueDate is admin-only: never set it on staff creates, and never show it in this app.
     const payload = {
@@ -1874,8 +1837,10 @@ async function onAddTaskSubmit(event) {
       [F.description]: description,
       [F.location]: location,
       [F.locationId]: locationId,
-      [F.assigneeId]: forAllen ? "ALLEN" : staff.employeeId,
-      [F.assigneeName]: forAllen ? "Allen" : name,
+      // V4.1: geen toewijzing meer. "ALLEN" blijft voorlopig voor compatibiliteit met de
+      // huidige regels (isValidStaffTaskCreate); zie zl-v41-afstemming-zla.md.
+      [F.assigneeId]: "ALLEN",
+      [F.assigneeName]: "Allen",
       [F.status]: "open",
       [F.createdAt]: new Date().toISOString(),
       [F.photos]: photos,
@@ -1973,7 +1938,6 @@ function setupStaffPages() {
     });
   }
   if (addForm) addForm.addEventListener("submit", onAddTaskSubmit);
-  bindAddTaskAssigneeChoice();
   if (reportForm) reportForm.addEventListener("submit", onReportSubmit);
   ["add-task-close", "add-task-cancel"].forEach((id) => {
     const el = document.getElementById(id);
@@ -2049,7 +2013,6 @@ function saveDraft() {
       title: fieldValue("add-task-title-input"),
       description: fieldValue("add-task-description-input"),
       locationId: fieldValue("add-task-location-input"),
-      assignee: selectedAddTaskAssignee(),
       photo: hasFile("add-task-photo")
     };
   } else if (pageOpen("report-page")) {
@@ -2075,7 +2038,6 @@ function restoreDraft() {
     openAddTaskPage();
     set("add-task-title-input", draft.title);
     set("add-task-description-input", draft.description);
-    setAddTaskAssignee(draft.assignee === "allen" ? "allen" : "self");
     draftLocationToRestore = String(draft.locationId || "");
     restoreDraftLocation();
   } else if (draft.page === "report") {
