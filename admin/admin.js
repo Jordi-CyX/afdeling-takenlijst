@@ -6,7 +6,7 @@ import {
   signInWithEmailAndPassword,
   signOut
 } from "../firebase-init.js";
-import { increment, arrayUnion, deleteField, Timestamp, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+import { increment, arrayUnion, deleteField, Timestamp, serverTimestamp, getDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import {
   db,
   doc,
@@ -64,14 +64,14 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=33";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=33";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=33";
-import { initV3c } from "./v3c.js?v=33";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=33";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate } from "./v4-logic.js?v=33";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=33";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=33";
+} from "./v2.js?v=34";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=34";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=34";
+import { initV3c } from "./v3c.js?v=34";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=34";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=34";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=34";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=34";
 
 let isAdmin = false;
 let tasks = [];
@@ -1674,9 +1674,15 @@ async function recreatePeriod(id) {
     { title: "Periode opnieuw aanmaken", confirmText: "Opnieuw aanmaken" }
   );
   if (!confirmed) return;
-  const ok = await safeWrite(() => updateDoc(doc(db, "recurring", id), nextVal ? { lastGeneratedFor: nextVal } : { lastGeneratedFor: deleteField() }));
+  const goneId = periodTaskId(id, last);
+  const ok = await safeWrite(async () => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "recurring", id), nextVal ? { lastGeneratedFor: nextVal } : { lastGeneratedFor: deleteField() });
+    batch.delete(doc(db, "taskGone", goneId));
+    await batch.commit();
+  });
   if (ok) {
-    showToast("Markering teruggezet. De periode wordt bij de volgende generatie opnieuw aangemaakt.", "ok");
+    showToast("Markering teruggezet en de blokkade van die periode gewist. De normale generatie maakt de taak opnieuw aan.", "ok");
     maybeGenerate();
   }
 }
@@ -2458,12 +2464,20 @@ async function runBulk(action, assignee = null) {
     danger: action === "approve" || action === "delete"
   });
   if (!ok) return;
+  let workIds = ids;
+  if (action === "approve") {
+    workIds = approveEligible(tasks, ids).ids;
+    if (!workIds.length) {
+      showToast("De geselecteerde taken zijn niet meer pending en zijn niet goedgekeurd.");
+      return;
+    }
+  }
   bulkBusy = true;
   renderBulkBar();
   const now = new Date().toISOString();
   const done = await safeWrite(async () => {
     if (action === "approve") {
-      await commitRemovals(ids, { gone: true, chunkSize: 80 });
+      await commitRemovals(workIds, { gone: true, chunkSize: 80 });
       return;
     }
     if (action === "delete") {
@@ -2488,7 +2502,8 @@ async function runBulk(action, assignee = null) {
   });
   bulkBusy = false;
   if (done) {
-    showToast(`${ids.length} ${ids.length === 1 ? "taak" : "taken"} ${action === "approve" ? "goedgekeurd en verwijderd" : action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
+    const n = action === "approve" ? workIds.length : ids.length;
+    showToast(`${n} ${n === 1 ? "taak" : "taken"} ${action === "approve" ? "goedgekeurd en verwijderd" : action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
     bulkSelected = new Set();
   }
   renderTasks();
@@ -3012,18 +3027,23 @@ function applyApproveDeletes(batch, id) {
 // Dedup per sjabloon (Firestore laat geen twee updates op hetzelfde doc in één batch toe). Chunk 80: tot 5 ops per taak + unieke updates, onder 500.
 async function commitRemovals(ids, { gone = false, chunkSize = 80 } = {}) {
   const marks = lastGeneratedMapFor(ids);
+  const existsCache = new Map();
+  const getExists = async (rid) => (await getDoc(doc(db, "recurring", rid))).exists();
   for (const part of chunk(ids, chunkSize)) {
+    const candidateRids = [];
+    for (const id of part) {
+      const task = tasks.find((t) => t.id === id) || rawTasks.find((t) => t.id === id);
+      if (task && task.recurringId && marks.has(task.recurringId)) candidateRids.push(task.recurringId);
+    }
+    const existing = await filterExistingIds(candidateRids, getExists, existsCache);
     const batch = writeBatch(db);
-    const rids = new Set();
     for (const id of part) {
       batch.delete(doc(db, "tasks", id));
       batch.delete(doc(db, "taskMeta", id));
       addCompletionDelete(batch, id);
       if (gone) batch.set(doc(db, "taskGone", id), { updatedAt: serverTimestamp() });
-      const task = tasks.find((t) => t.id === id) || rawTasks.find((t) => t.id === id);
-      if (task && task.recurringId && marks.has(task.recurringId)) rids.add(task.recurringId);
     }
-    applyLastGenerated(batch, marks, rids);
+    applyLastGenerated(batch, marks, existing);
     await batch.commit();
   }
 }
@@ -3033,12 +3053,17 @@ async function approveTasksByIds(ids) {
   if (!okIds.length) return false;
   const confirmed = await confirmAction(approveConfirmText(okIds.length), { title: "Goedkeuren", confirmText: "Goedkeuren", danger: true });
   if (!confirmed) return false;
+  const { ids: stillOk } = approveEligible(tasks, okIds);
+  if (!stillOk.length) {
+    showToast("De taak is niet meer pending en is niet goedgekeurd.");
+    return false;
+  }
   const done = await safeWrite(async () => {
-    await commitRemovals(okIds, { gone: true, chunkSize: 80 });
+    await commitRemovals(stillOk, { gone: true, chunkSize: 80 });
   });
   if (done) {
-    showToast(okIds.length === 1 ? "Taak goedgekeurd en verwijderd." : `${okIds.length} taken goedgekeurd en verwijderd.`, "ok");
-    if (okIds.includes(currentTaskId)) closeModal();
+    showToast(stillOk.length === 1 ? "Taak goedgekeurd en verwijderd." : `${stillOk.length} taken goedgekeurd en verwijderd.`, "ok");
+    if (stillOk.includes(currentTaskId)) closeModal();
   }
   return Boolean(done);
 }
@@ -3166,10 +3191,15 @@ async function cleanupOldCompleted() {
     { title: "Definitief opschonen", confirmText: "Opschonen", danger: true }
   );
   if (!confirmed) return;
+  const still = oldCompletedTasks();
+  if (!still.length) {
+    showToast("Geen afgeronde taken ouder dan 90 dagen.", "ok");
+    return;
+  }
   const ok = await safeWrite(async () => {
-    await commitRemovals(old.map((task) => task.id), { gone: false, chunkSize: 80 });
+    await commitRemovals(still.map((task) => task.id), { gone: false, chunkSize: 80 });
   });
-  if (ok) showToast(`${old.length} oude taken verwijderd.`, "ok");
+  if (ok) showToast(`${still.length} oude taken verwijderd.`, "ok");
 }
 
 onAuthStateChanged(auth, async (user) => {

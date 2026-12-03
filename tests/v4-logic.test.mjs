@@ -106,6 +106,15 @@ t("goedkeuren: bevestiging met aantal", L.approveConfirmText(3) === "Goedkeuren 
 t("goedkeuren: alleen pending", eq(L.approveEligible([{ id: "a", status: "pending" }, { id: "b", status: "open" }, { id: "c", status: "afgerond" }], ["a", "b", "c", "z"]), { ids: ["a"], skipped: 2, missing: 1 }));
 t("lastGeneratedFor: max van geldige datums", L.maxGeneratedDate("2026-12-01", "", "2026-11-30", "niet", "2026-12-03") === "2026-12-03");
 t("lastGeneratedFor: leeg zonder geldige waarden", L.maxGeneratedDate(null, "x", undefined) === "");
+t("bestaande sjablonen: cache slaat ontbrekende over", await (async () => {
+  const calls = [];
+  const cache = new Map();
+  const get = async (id) => { calls.push(id); return id === "rec-1"; };
+  const a = await L.filterExistingIds(["rec-1", "rec-weg", "rec-1"], get, cache);
+  const b = await L.filterExistingIds(["rec-weg", "rec-1"], get, cache);
+  return a.join(",") === "rec-1" && b.join(",") === "rec-1" && calls.join(",") === "rec-1,rec-weg" && cache.get("rec-weg") === false;
+})());
+t("periode-id is sjabloon_datum", L.periodTaskId("rec-1", "2026-12-03") === "rec-1_2026-12-03");
 
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

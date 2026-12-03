@@ -426,3 +426,24 @@ export function maxGeneratedDate(...vals) {
   const ok = vals.filter((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
   return ok.length ? ok.sort()[ok.length - 1] : "";
 }
+
+export async function filterExistingIds(ids, getExists, cache = new Map()) {
+  const out = [];
+  const seen = new Set();
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (cache.has(id)) {
+      if (cache.get(id)) out.push(id);
+      continue;
+    }
+    const exists = Boolean(await getExists(id));
+    cache.set(id, exists);
+    if (exists) out.push(id);
+  }
+  return out;
+}
+
+export function periodTaskId(templateId, date) {
+  return `${templateId}_${date}`;
+}
