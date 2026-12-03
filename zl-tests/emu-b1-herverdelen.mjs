@@ -1,12 +1,15 @@
 // Emulatortest ZL v4 punt 6 / B1: na herverdelen moet de nieuwe persoon kunnen oppakken.
 // Draaien (poort 8097, zie emu-firebase.json):
 //   firebase emulators:exec --config zl-tests/emu-firebase.json --only firestore --project demo-zeiklijst-v4 "node zl-tests/emu-b1-herverdelen.mjs"
-// Vergelijkt de huidige main-regels (617f990, in deze worktree) met ZLA's v4-regels
-// (snapshot zl-tests/firestore-rules-zla-v4.txt, sha256 4a174a24…; origin/zla-v4 was nog niet gepusht,
-//  genomen uit de lokale worktree /workspace/zla-v4, nog niet gecommit).
+// Of via de reeks: ./zl-tests/run-emu-v4.sh
+// Andere checkout: ZL_REPO_ROOT=/pad/naar/repo ./zl-tests/run-emu-v4.sh
+//
+// Oude gedrag (zonder isClaimToggle-beschermlaag) komt altijd uit `git show 617f990:firestore.rules`
+// (tijdelijk bestand), nooit uit ../firestore.rules — die kan na een merge al v4 zijn.
+// Nieuwe regels: ../firestore.rules als daar V7 in zit, anders de lokale ZLA-snapshot.
 import {
   createEnv, seedStaff, adminDb, dbA, dbB, t, summary,
-  MAIN_RULES, ZLA_V4_RULES, ZLA_V4_SHA, iso, ST, DEL, TS,
+  oldRulesPath, newRulesPath, sha256File, iso, ST, DEL, TS,
   assertSucceeds, assertFails
 } from "./emu-lib.mjs";
 
@@ -43,50 +46,52 @@ async function reassignToB(env, clearClaim) {
 const claimB = () => ({ claimedBy: { employeeId: "emp-b", name: "Beta" }, claimedAt: ST() });
 const claimA = () => ({ claimedBy: { employeeId: "emp-a", name: "Alpha" }, claimedAt: ST() });
 
-console.log("B1-regels: main/v3c", MAIN_RULES);
-console.log("B1-regels: ZLA v4 snapshot sha256", ZLA_V4_SHA);
+const oldRules = oldRulesPath();
+const newRules = newRulesPath();
+console.log("B1-regels: oud (git show 617f990:firestore.rules)", oldRules, sha256File(oldRules));
+console.log("B1-regels: nieuw", newRules, sha256File(newRules));
 
-const envMain = await createEnv(MAIN_RULES);
+const envOld = await createEnv(oldRules);
 try {
-  await seedClaimedByA(envMain);
-  await reassignToB(envMain, false);
-  await t("zonder fix, regels 617f990: B kan de taak NIET oppakken (claim van A blijft)", () =>
-    assertFails(dbB(envMain).doc("tasks/t-re").update(claimB())));
+  await seedClaimedByA(envOld);
+  await reassignToB(envOld, false);
+  await t("zonder wissen, regels 617f990: B kan de taak NIET oppakken (claim van A blijft)", () =>
+    assertFails(dbB(envOld).doc("tasks/t-re").update(claimB())));
 
-  await seedClaimedByA(envMain);
-  await reassignToB(envMain, true);
+  await seedClaimedByA(envOld);
+  await reassignToB(envOld, true);
   await t("met ZLA-fix (claimedBy/claimedAt gewist), regels 617f990: B kan oppakken", () =>
-    assertSucceeds(dbB(envMain).doc("tasks/t-re").update(claimB())));
+    assertSucceeds(dbB(envOld).doc("tasks/t-re").update(claimB())));
 
-  await seedClaimedByA(envMain);
+  await seedClaimedByA(envOld);
   await t("zonder herverdelen, regels 617f990: B kan de claim van A niet overnemen", () =>
-    assertFails(dbB(envMain).doc("tasks/t-re").update(claimB())));
+    assertFails(dbB(envOld).doc("tasks/t-re").update(claimB())));
 } finally {
-  await envMain.cleanup();
+  await envOld.cleanup();
 }
 
-const envV4 = await createEnv(ZLA_V4_RULES);
+const envNew = await createEnv(newRules);
 try {
-  await seedClaimedByA(envV4);
-  await reassignToB(envV4, false);
-  await t("zonder wissen, ZLA v4 (V7 isClaimToggle): B (nieuwe toegewezen persoon) kan alsnog oppakken", () =>
-    assertSucceeds(dbB(envV4).doc("tasks/t-re").update(claimB())));
+  await seedClaimedByA(envNew);
+  await reassignToB(envNew, false);
+  await t("zonder wissen, v4-regels (isClaimToggle V7): B (nieuwe toegewezen persoon) kan oppakken", () =>
+    assertSucceeds(dbB(envNew).doc("tasks/t-re").update(claimB())));
 
-  await seedClaimedByA(envV4);
-  await reassignToB(envV4, true);
-  await t("met ZLA-fix (claimedBy/claimedAt gewist), ZLA v4: B kan oppakken", () =>
-    assertSucceeds(dbB(envV4).doc("tasks/t-re").update(claimB())));
+  await seedClaimedByA(envNew);
+  await reassignToB(envNew, true);
+  await t("met ZLA-fix (claimedBy/claimedAt gewist), v4-regels: B kan oppakken", () =>
+    assertSucceeds(dbB(envNew).doc("tasks/t-re").update(claimB())));
 
-  await seedClaimedByA(envV4);
-  await t("zonder herverdelen, ZLA v4: B kan de claim van A niet overnemen (taak blijft van A)", () =>
-    assertFails(dbB(envV4).doc("tasks/t-re").update(claimB())));
+  await seedClaimedByA(envNew);
+  await t("zonder herverdelen, v4-regels: B kan de claim van A niet overnemen (taak blijft van A)", () =>
+    assertFails(dbB(envNew).doc("tasks/t-re").update(claimB())));
 
-  await seedClaimedByA(envV4);
-  await reassignToB(envV4, false);
-  await t("na herverdelen zonder wissen, ZLA v4: A (niet meer toegewezen) kan niet opnieuw claimen", () =>
-    assertFails(dbA(envV4).doc("tasks/t-re").update(claimA())));
+  await seedClaimedByA(envNew);
+  await reassignToB(envNew, false);
+  await t("na herverdelen zonder wissen, v4-regels: A (niet meer toegewezen) kan niet opnieuw claimen", () =>
+    assertFails(dbA(envNew).doc("tasks/t-re").update(claimA())));
 } finally {
-  await envV4.cleanup();
+  await envNew.cleanup();
 }
 
 summary("emu-b1-herverdelen");

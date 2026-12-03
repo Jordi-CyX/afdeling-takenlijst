@@ -1,6 +1,10 @@
 // Gemeenschappelijke emulatorhulp voor ZL v4-regeltests.
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../tests/package.json", import.meta.url));
@@ -20,9 +24,53 @@ export const ymdAmsterdam = () => {
   return `${get("year")}-${get("month")}-${get("day")}`;
 };
 
+// Repo-root voor firestore.rules: standaard de boom van deze testdir, of ZL_REPO_ROOT
+// (bijvoorbeeld een losse checkout van de gecombineerde zla-v4-stand).
+export const TESTS_REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+export const REPO_ROOT = process.env.ZL_REPO_ROOT || TESTS_REPO_ROOT;
+export const CURRENT_RULES = join(REPO_ROOT, "firestore.rules");
 export const ZLA_V4_RULES = fileURLToPath(new URL("./firestore-rules-zla-v4.txt", import.meta.url));
-export const MAIN_RULES = fileURLToPath(new URL("../firestore.rules", import.meta.url));
-export const ZLA_V4_SHA = "4a174a24d51bcd09865aa13ef7c521d84e0d6cd060720d086d72cda6d63a42f7";
+export const V3C_RULES_COMMIT = "617f990";
+
+export function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+export function rulesHaveV4ClaimGuard(src) {
+  return src.includes("V4 (B1, V7)")
+    || /currentClaimEmployeeId\(\) != resource\.data\.get\("assigneeId"/.test(src);
+}
+
+function gitShow(commit, file, cwd) {
+  return execFileSync("git", ["show", `${commit}:${file}`], { cwd, encoding: "utf8" });
+}
+
+// Tijdelijk bestand met de v3c-regels van 617f990, niet wat er nu in ../firestore.rules staat.
+export function oldRulesPath() {
+  const cwd = existsSync(join(REPO_ROOT, ".git")) ? REPO_ROOT : TESTS_REPO_ROOT;
+  const text = gitShow(V3C_RULES_COMMIT, "firestore.rules", cwd);
+  const dir = join(tmpdir(), "zl-v4-rules");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "617f990-firestore.rules");
+  writeFileSync(path, text);
+  return path;
+}
+
+// Nieuwe regels: ../firestore.rules als daar de v4-beschermlaag in zit,
+// anders ZL_V4_RULES of de lokale snapshot (zla-v4, als die anders is dan 617f990).
+export function newRulesPath() {
+  if (existsSync(CURRENT_RULES) && rulesHaveV4ClaimGuard(readFileSync(CURRENT_RULES, "utf8"))) {
+    return CURRENT_RULES;
+  }
+  if (process.env.ZL_V4_RULES && existsSync(process.env.ZL_V4_RULES)
+    && rulesHaveV4ClaimGuard(readFileSync(process.env.ZL_V4_RULES, "utf8"))) {
+    return process.env.ZL_V4_RULES;
+  }
+  if (existsSync(ZLA_V4_RULES) && rulesHaveV4ClaimGuard(readFileSync(ZLA_V4_RULES, "utf8"))) {
+    return ZLA_V4_RULES;
+  }
+  throw new Error("Geen v4-regels gevonden: ../firestore.rules is nog v3c en er is geen snapshot/ZL_V4_RULES.");
+}
 
 export const EMU_PORT = Number(String(process.env.FIRESTORE_EMULATOR_HOST || "").split(":").pop()) || 8097;
 

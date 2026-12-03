@@ -45,7 +45,7 @@
 //   die zelf om de admin-login vraagt.
 // V3C (23-11-2026, admin v30) – zie zla-v3c-data-afspraak.md
 // - questionBank/{questionId} = {text 1-200, trigger "ja"|"nee", taskText? <= 120 | followUp? {text, trigger, taskText}
-//   | reasons? (lijst <= 20), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
+//   | reasons? (lijst <= 10 sinds v4, B5), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
 //   Alleen een uitbreiding: alle andere regels zijn gelijk aan v3b (a441a4c).
 // V4.0 (03-12-2026, admin v31 / ZL v24) – zie zla-v4-data-afspraak.md. Alleen uitbreidingen t.o.v. v3c (617f990):
 // - B5: questionBank valideert reasons[] per item ({id <= 40, label 1-60, taskText 1-120}), followUp.text 1-200 en precies
