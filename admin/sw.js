@@ -30,6 +30,7 @@ const ASSETS = [
   "./favicon.ico",
   "../styles.css",
   "../shared.js",
+  "../login-lookup.js",
   "../firebase-init.js",
   "../fonts/rubik-dirt.woff2",
   "../icons/icon-192.png",
