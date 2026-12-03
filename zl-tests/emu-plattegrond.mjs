@@ -3,15 +3,16 @@
 //   firebase emulators:exec --config zl-tests/emu-firebase.json --only firestore --project demo-zeiklijst-v4 "node zl-tests/emu-plattegrond.mjs"
 import {
   createEnv, seedStaff, dbA, t, summary,
-  ZLA_V4_RULES, ZLA_V4_SHA, TS, ST,
+  newRulesPath, sha256File, TS, ST,
   assertSucceeds, assertFails, ADMIN
 } from "./emu-lib.mjs";
 
-console.log("Plattegrond-regels: ZLA v4 snapshot sha256", ZLA_V4_SHA);
+const rules = newRulesPath();
+console.log("Plattegrond-regels:", rules, sha256File(rules));
 
 const TINY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-const env = await createEnv(ZLA_V4_RULES);
+const env = await createEnv(rules);
 try {
   await seedStaff(env);
   await env.withSecurityRulesDisabled(async (ctx) => {

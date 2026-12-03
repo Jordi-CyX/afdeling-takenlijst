@@ -3,14 +3,15 @@
 //   firebase emulators:exec --config zl-tests/emu-firebase.json --only firestore --project demo-zeiklijst-v4 "node zl-tests/emu-sluitchecklist.mjs"
 import {
   createEnv, seedStaff, dbA, dbB, t, summary,
-  ZLA_V4_RULES, ZLA_V4_SHA, ymdAmsterdam, ST, DEL,
+  newRulesPath, sha256File, ymdAmsterdam, ST, DEL,
   assertSucceeds, assertFails, TS
 } from "./emu-lib.mjs";
 
-console.log("Sluitchecklist-regels: ZLA v4 snapshot sha256", ZLA_V4_SHA);
+const rules = newRulesPath();
+console.log("Sluitchecklist-regels:", rules, sha256File(rules));
 
 const today = ymdAmsterdam();
-const env = await createEnv(ZLA_V4_RULES);
+const env = await createEnv(rules);
 try {
   await seedStaff(env);
   await env.withSecurityRulesDisabled(async (ctx) => {

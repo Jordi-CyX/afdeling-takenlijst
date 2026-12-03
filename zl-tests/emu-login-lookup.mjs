@@ -1,14 +1,15 @@
-// Emulatortest loginLookup tegen ZLA v4-regels (sha256 4a174a24…; origin/zla-v4 nog niet gepusht).
+// Emulatortest loginLookup tegen ZLA v4-regels (v4-regels via newRulesPath() (snapshot of ../firestore.rules)).
 import {
   createEnv, seedStaff, dbA, t, summary,
-  ZLA_V4_RULES, ZLA_V4_SHA, TS, ST,
+  newRulesPath, sha256File, TS, ST,
   assertSucceeds, assertFails
 } from "./emu-lib.mjs";
 import { loginLookupId } from "../login-lookup.js";
 
-console.log("LoginLookup-regels: ZLA v4 snapshot sha256", ZLA_V4_SHA);
+const rules = newRulesPath();
+console.log("LoginLookup-regels:", rules, sha256File(rules));
 
-const env = await createEnv(ZLA_V4_RULES);
+const env = await createEnv(rules);
 try {
   await seedStaff(env);
   const id = await loginLookupId("K7M2QX9R", "Alpha");
