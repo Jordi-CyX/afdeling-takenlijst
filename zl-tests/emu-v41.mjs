@@ -178,15 +178,37 @@ try {
   await t("nieuw: ZL v25 maakt een taak aan met ALLEN - slaagt", () =>
     assertSucceeds(staffCreate(dbA(envNew), v25Payload("Alpha"))));
   await seedLegacyAssigned(envNew);
-  if (newRules === VOORSTEL) {
-    await t("voorstel: taak zonder assignee-velden aanmaken slaagt", async () => {
-      const p = v25Payload("Alpha"); delete p.assigneeId; delete p.assigneeName;
-      await assertSucceeds(staffCreate(dbA(envNew), p));
-    });
-    await seedLegacyAssigned(envNew);
-    await t("voorstel: persoonlijke toewijzing aan jezelf bij aanmaken wordt geweigerd", () =>
-      assertFails(staffCreate(dbA(envNew), v25Payload("Alpha", { assigneeId: "emp-a", assigneeName: "Alpha" }))));
-  }
+  await t("nieuw: taak zonder assignee-velden aanmaken slaagt (ZL + shared.js v4.1)", async () => {
+    const p = v25Payload("Alpha"); delete p.assigneeId; delete p.assigneeName;
+    await assertSucceeds(staffCreate(dbA(envNew), p));
+  });
+  await seedLegacyAssigned(envNew);
+  await t("nieuw: persoonlijke toewijzing aan jezelf bij aanmaken wordt geweigerd", () =>
+    assertFails(staffCreate(dbA(envNew), v25Payload("Alpha", { assigneeId: "emp-a", assigneeName: "Alpha" }))));
+
+  // Herhaal-instanties: ZLA's shared.js schrijft geen assignee-velden meer; leeg is ook toegestaan.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const recId = "rec-v41";
+  const recBase = () => ({
+    title: "Dagelijkse controle", description: "Check", photos: [], location: "Pad 14", locationId: "p14",
+    recurrence: { type: "daily", startDate: today }, lastGeneratedFor: ""
+  });
+  const inst = (extra = {}) => ({
+    title: "Dagelijkse controle", description: "Check", photos: [], location: "Pad 14", locationId: "p14",
+    status: "open", createdAt: iso(0), recurringId: recId, occurrenceDate: today, ...extra
+  });
+  await seedLegacyAssigned(envNew);
+  await envNew.withSecurityRulesDisabled((ctx) => ctx.firestore().doc("recurring/" + recId).set(recBase()));
+  await t("nieuw: herhaal-instantie zonder assignee-velden (shared.js v4.1) slaagt", () =>
+    assertSucceeds(dbA(envNew).doc("tasks/" + recId + "_" + today).set(inst())));
+  await seedLegacyAssigned(envNew);
+  await envNew.withSecurityRulesDisabled((ctx) => ctx.firestore().doc("recurring/" + recId).set(recBase()));
+  await t("nieuw: herhaal-instantie met lege assignee-velden slaagt", () =>
+    assertSucceeds(dbA(envNew).doc("tasks/" + recId + "_" + today).set(inst({ assigneeId: "", assigneeName: "" }))));
+  await seedLegacyAssigned(envNew);
+  await envNew.withSecurityRulesDisabled((ctx) => ctx.firestore().doc("recurring/" + recId).set(recBase()));
+  await t("nieuw: herhaal-instantie met ALLEN wordt geweigerd", () =>
+    assertFails(dbA(envNew).doc("tasks/" + recId + "_" + today).set(inst({ assigneeId: "ALLEN", assigneeName: "Allen" }))));
   const admin = adminDb(envNew);
   await t("nieuw: admin zet onderhoud met endsAt (Timestamp, over 1 uur)", () =>
     assertSucceeds(admin.doc("settings/maintenance").set({ enabled: true, message: "Even geduld", endsAt: TS.fromMillis(Date.now() + 3600000), updatedAt: ST() })));

@@ -6,12 +6,15 @@
 //
 // Oude gedrag (zonder isClaimToggle-beschermlaag) komt altijd uit `git show 617f990:firestore.rules`
 // (tijdelijk bestand), nooit uit ../firestore.rules — die kan na een merge al v4 zijn.
-// Nieuwe regels: ../firestore.rules als daar V7 in zit, anders de lokale ZLA-snapshot.
+// Nieuwe regels: ZL_V41_RULES, of ../firestore.rules (v4.1 of v4 met V7), anders de lokale ZLA-snapshot.
+// V4.1: geen assignee-uitzondering meer; scenario 1 verwacht dan dat B de claim van A niet kan overnemen.
 import {
   createEnv, seedStaff, adminDb, dbA, dbB, t, summary,
   oldRulesPath, newRulesPath, sha256File, iso, ST, DEL, TS,
+  rulesAreV41, rulesHaveV4ClaimGuard,
   assertSucceeds, assertFails
 } from "./emu-lib.mjs";
+import { readFileSync } from "node:fs";
 
 const taskBase = () => ({
   title: "Herverdeeltaak",
@@ -70,26 +73,43 @@ try {
   await envOld.cleanup();
 }
 
+const newSrc = readFileSync(newRules, "utf8");
+const v41 = rulesAreV41(newSrc) || !rulesHaveV4ClaimGuard(newSrc);
+console.log("B1-regels: nieuw is", v41 ? "v4.1 (geen assignee-uitzondering meer)" : "v4 (V7-uitzondering aanwezig)");
+
 const envNew = await createEnv(newRules);
 try {
   await seedClaimedByA(envNew);
   await reassignToB(envNew, false);
-  await t("zonder wissen, v4-regels (isClaimToggle V7): B (nieuwe toegewezen persoon) kan oppakken", () =>
-    assertSucceeds(dbB(envNew).doc("tasks/t-re").update(claimB())));
+  if (v41) {
+    // V4.1: toewijzen is weg, dus herverdelen geeft B geen recht meer om de claim van A over te nemen.
+    await t("zonder wissen, v4.1-regels: B kan de taak NIET oppakken (geen assignee-uitzondering, claim van A blijft)", () =>
+      assertFails(dbB(envNew).doc("tasks/t-re").update(claimB())));
+  } else {
+    await t("zonder wissen, v4-regels (isClaimToggle V7): B (nieuwe toegewezen persoon) kan oppakken", () =>
+      assertSucceeds(dbB(envNew).doc("tasks/t-re").update(claimB())));
+  }
 
   await seedClaimedByA(envNew);
   await reassignToB(envNew, true);
-  await t("met ZLA-fix (claimedBy/claimedAt gewist), v4-regels: B kan oppakken", () =>
+  await t("met ZLA-fix (claimedBy/claimedAt gewist), nieuwe regels: B kan oppakken", () =>
     assertSucceeds(dbB(envNew).doc("tasks/t-re").update(claimB())));
 
   await seedClaimedByA(envNew);
-  await t("zonder herverdelen, v4-regels: B kan de claim van A niet overnemen (taak blijft van A)", () =>
+  await t("zonder herverdelen, nieuwe regels: B kan de claim van A niet overnemen (taak blijft van A)", () =>
     assertFails(dbB(envNew).doc("tasks/t-re").update(claimB())));
 
   await seedClaimedByA(envNew);
   await reassignToB(envNew, false);
-  await t("na herverdelen zonder wissen, v4-regels: A (niet meer toegewezen) kan niet opnieuw claimen", () =>
-    assertFails(dbA(envNew).doc("tasks/t-re").update(claimA())));
+  if (v41) {
+    await t("na herverdelen zonder wissen, v4.1-regels: A houdt de claim en kan loslaten; B nog steeds niet overnemen", async () => {
+      await assertFails(dbB(envNew).doc("tasks/t-re").update(claimB()));
+      await assertSucceeds(dbA(envNew).doc("tasks/t-re").update({ claimedBy: DEL, claimedAt: DEL }));
+    });
+  } else {
+    await t("na herverdelen zonder wissen, v4-regels: A (niet meer toegewezen) kan niet opnieuw claimen", () =>
+      assertFails(dbA(envNew).doc("tasks/t-re").update(claimA())));
+  }
 } finally {
   await envNew.cleanup();
 }

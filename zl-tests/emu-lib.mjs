@@ -41,6 +41,12 @@ export function rulesHaveV4ClaimGuard(src) {
     || /currentClaimEmployeeId\(\) != resource\.data\.get\("assigneeId"/.test(src);
 }
 
+// V4.1: toewijzen is weg, geen V7-uitzondering meer, endsAt op het onderhoudsdoc.
+export function rulesAreV41(src) {
+  return src.includes("geen V7-uitzondering")
+    || (src.includes("endsAt") && !rulesHaveV4ClaimGuard(src));
+}
+
 function gitShow(commit, file, cwd) {
   return execFileSync("git", ["show", `${commit}:${file}`], { cwd, encoding: "utf8" });
 }
@@ -59,8 +65,13 @@ export function oldRulesPath() {
 // Nieuwe regels: ../firestore.rules als daar de v4-beschermlaag in zit,
 // anders ZL_V4_RULES of de lokale snapshot (zla-v4, als die anders is dan 617f990).
 export function newRulesPath() {
-  if (existsSync(CURRENT_RULES) && rulesHaveV4ClaimGuard(readFileSync(CURRENT_RULES, "utf8"))) {
-    return CURRENT_RULES;
+  // Voorkeur: expliciet pad (ZLA v4.1 of een gecombineerde checkout).
+  if (process.env.ZL_V41_RULES && existsSync(process.env.ZL_V41_RULES)) {
+    return process.env.ZL_V41_RULES;
+  }
+  if (existsSync(CURRENT_RULES)) {
+    const src = readFileSync(CURRENT_RULES, "utf8");
+    if (rulesAreV41(src) || rulesHaveV4ClaimGuard(src)) return CURRENT_RULES;
   }
   if (process.env.ZL_V4_RULES && existsSync(process.env.ZL_V4_RULES)
     && rulesHaveV4ClaimGuard(readFileSync(process.env.ZL_V4_RULES, "utf8"))) {
@@ -69,7 +80,7 @@ export function newRulesPath() {
   if (existsSync(ZLA_V4_RULES) && rulesHaveV4ClaimGuard(readFileSync(ZLA_V4_RULES, "utf8"))) {
     return ZLA_V4_RULES;
   }
-  throw new Error("Geen v4-regels gevonden: ../firestore.rules is nog v3c en er is geen snapshot/ZL_V4_RULES.");
+  throw new Error("Geen v4/v4.1-regels gevonden: ../firestore.rules is nog v3c en er is geen snapshot/ZL_V41_RULES.");
 }
 
 export const EMU_PORT = Number(String(process.env.FIRESTORE_EMULATOR_HOST || "").split(":").pop()) || 8097;
