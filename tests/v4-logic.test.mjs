@@ -104,6 +104,8 @@ t("login: settings/loginAccess normaliseren", eq(L.normalizeLoginAccess({ sanita
 t("goedkeuren: bevestiging enkelvoud", L.approveConfirmText(1) === "Goedkeuren verwijdert de taak definitief." && L.approveConfirmText() === "Goedkeuren verwijdert de taak definitief.");
 t("goedkeuren: bevestiging met aantal", L.approveConfirmText(3) === "Goedkeuren verwijdert 3 taken definitief.");
 t("goedkeuren: alleen pending", eq(L.approveEligible([{ id: "a", status: "pending" }, { id: "b", status: "open" }, { id: "c", status: "afgerond" }], ["a", "b", "c", "z"]), { ids: ["a"], skipped: 2, missing: 1 }));
+t("lastGeneratedFor: max van geldige datums", L.maxGeneratedDate("2026-12-01", "", "2026-11-30", "niet", "2026-12-03") === "2026-12-03");
+t("lastGeneratedFor: leeg zonder geldige waarden", L.maxGeneratedDate(null, "x", undefined) === "");
 
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

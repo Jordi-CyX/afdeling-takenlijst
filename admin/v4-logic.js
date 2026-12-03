@@ -421,3 +421,8 @@ export function approveEligible(tasks, ids) {
   const ok = chosen.filter((t) => t.status === "pending");
   return { ids: ok.map((t) => t.id), skipped: chosen.length - ok.length, missing: set.size - chosen.length };
 }
+
+export function maxGeneratedDate(...vals) {
+  const ok = vals.filter((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
+  return ok.length ? ok.sort()[ok.length - 1] : "";
+}

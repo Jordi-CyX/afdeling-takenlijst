@@ -1387,22 +1387,10 @@ h3.fold-head:focus-visible { outline: 2px solid var(--accent, #F99D27); outline-
 .ok-note { color: var(--success, #2E7D32); }
 @media (max-width: 480px) { .plan-row { grid-template-columns: 1fr; } }
 
-/* V4.0 punt 15: subtiel diagonaal streeppatroon op de pagina-achtergrond (niet op kaarten of velden). */
-:root {
-  /* 45°, streep 3 px, interval 10 px, 4% donkerder dan de basiskleur. Alleen admin.css; styles.css (ZL) blijft ongewijzigd. */
-  --bg-stripes: repeating-linear-gradient(45deg, transparent 0 7px, rgba(0, 0, 0, 0.04) 7px 10px);
-}
-
-html, body {
-  background-color: var(--bg);
-  background-image: var(--bg-stripes);
-}
-
-/* Kaarten, tekstvlakken en invoer blijven effen (eigen achtergrond dekt de strepen). */
-@media print {
-  html, body { background-image: none; }
-}
-body.print-mode,
-body.print-mode html {
-  background-image: none;
+/* V4.0 punt 15/16: zelfde --bg-stripes als ZL (styles.css). Alleen op lichtgrijze vlakken (section).
+   Kaarten, tekst en invoervelden blijven effen. Geen herdefinitie van de variabele. */
+@media print, (prefers-contrast: more), (forced-colors: active) {
+  section, .admin-section {
+    background-image: none;
+  }
 }

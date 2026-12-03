@@ -851,6 +851,43 @@ await t("v4-punt14", "staff: herhaal-instantie aanmaken als taskGone bestaat faa
   await assertFails(S2().doc("tasks/" + id).set(locInst({ occurrenceDate: ymd(3) })));
 });
 
+
+// V4 lastGeneratedFor: geldige staff mag alleen dat veld verhogen (YYYY-MM-DD, nabij vandaag).
+await t("v4-lgf", "staff: lastGeneratedFor zetten (geen eerdere waarde, vandaag) slaagt", async () => {
+  await assertSucceeds(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd() }));
+});
+await t("v4-lgf", "staff: lastGeneratedFor verhogen (ouder naar nieuwer, binnen 31 dagen) slaagt", async () => {
+  await seedDoc("recurring/rec1", { title: "Dagelijks", description: "", assigneeId: "", assigneeName: "", photos: [], paused: false, lastGeneratedFor: ymd(-10) });
+  await assertSucceeds(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd() }));
+});
+await t("v4-lgf", "staff: lastGeneratedFor verlagen faalt", async () => {
+  await seedDoc("recurring/rec1", { title: "Dagelijks", description: "", assigneeId: "", assigneeName: "", photos: [], paused: false, lastGeneratedFor: ymd() });
+  await assertFails(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd(-2) }));
+});
+await t("v4-lgf", "staff: lastGeneratedFor te ver in het verleden faalt", async () => {
+  await assertFails(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd(-40) }));
+});
+await t("v4-lgf", "staff: lastGeneratedFor te ver in de toekomst faalt", async () => {
+  await assertFails(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd(3) }));
+});
+await t("v4-lgf", "staff: lastGeneratedFor ongeldig formaat faalt", async () => {
+  await assertFails(S().doc("recurring/rec1").update({ lastGeneratedFor: "03-12-2026" }));
+});
+await t("v4-lgf", "staff: ander veld naast lastGeneratedFor faalt", async () => {
+  await assertFails(S().doc("recurring/rec1").update({ lastGeneratedFor: ymd(), title: "x" }));
+});
+await t("v4-lgf", "staff: alleen titel wijzigen faalt nog", () => assertFails(S().doc("recurring/rec1").update({ title: "x" })));
+await t("v4-lgf", "staff: sjabloon aanmaken of verwijderen faalt", async () => {
+  await assertFails(S().doc("recurring/rec-staff-new").set({ title: "Nieuw", description: "", photos: [], paused: false }));
+  await assertFails(S().doc("recurring/rec1").delete());
+});
+await t("v4-lgf", "admin: lastGeneratedFor vrij zetten (ook ver in het verleden) slaagt", async () => {
+  await assertSucceeds(A().doc("recurring/rec1").update({ lastGeneratedFor: ymd(-90) }));
+});
+await t("v4-lgf", "ongeldige staff: lastGeneratedFor faalt", async () => {
+  await assertFails(staffCtx("u-inact").doc("recurring/rec1").update({ lastGeneratedFor: ymd() }));
+});
+
 await env.cleanup();
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

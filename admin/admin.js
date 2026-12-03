@@ -18,6 +18,10 @@ import {
   writeBatch,
   listenCollection,
   generateDueInstances,
+  latestDueOnOrBefore,
+  parseLocalDate,
+  addDays,
+  normalizeGeneratedDate,
   normalizeTask,
   normalizeTemplate,
   normalizeEmployee,
@@ -60,14 +64,14 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=32";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=32";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=32";
-import { initV3c } from "./v3c.js?v=32";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=32";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible } from "./v4-logic.js?v=32";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=32";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=32";
+} from "./v2.js?v=33";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=33";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=33";
+import { initV3c } from "./v3c.js?v=33";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=33";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate } from "./v4-logic.js?v=33";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=33";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=33";
 
 let isAdmin = false;
 let tasks = [];
@@ -1652,6 +1656,31 @@ function startEditTemplate(id) {
   document.getElementById("title").focus();
 }
 
+
+async function recreatePeriod(id) {
+  const template = templates.find((item) => item.id === id);
+  if (!template) return;
+  const last = normalizeGeneratedDate(template.lastGeneratedFor);
+  if (!last) {
+    showToast("Er is nog geen periode gemarkeerd.");
+    return;
+  }
+  const prev = latestDueOnOrBefore(template, localDateKey(addDays(parseLocalDate(last), -1)));
+  const nextVal = normalizeGeneratedDate(prev) || "";
+  const confirmed = await confirmAction(
+    nextVal
+      ? `Periode opnieuw aanmaken? De markering gaat terug van ${last} naar ${nextVal}. De normale generatie maakt de taak daarna opnieuw.`
+      : `Periode opnieuw aanmaken? De markering (${last}) wordt gewist. De normale generatie maakt de eerstvolgende periode daarna opnieuw.`,
+    { title: "Periode opnieuw aanmaken", confirmText: "Opnieuw aanmaken" }
+  );
+  if (!confirmed) return;
+  const ok = await safeWrite(() => updateDoc(doc(db, "recurring", id), nextVal ? { lastGeneratedFor: nextVal } : { lastGeneratedFor: deleteField() }));
+  if (ok) {
+    showToast("Markering teruggezet. De periode wordt bij de volgende generatie opnieuw aangemaakt.", "ok");
+    maybeGenerate();
+  }
+}
+
 async function pauseTemplate(id) {
   const template = templates.find((item) => item.id === id);
   if (!template) return;
@@ -2433,19 +2462,21 @@ async function runBulk(action, assignee = null) {
   renderBulkBar();
   const now = new Date().toISOString();
   const done = await safeWrite(async () => {
-    // Per taak maximaal 3 schrijfacties; 120 taken per batch blijft onder de limiet van 500.
+    if (action === "approve") {
+      await commitRemovals(ids, { gone: true, chunkSize: 80 });
+      return;
+    }
+    if (action === "delete") {
+      await commitRemovals(ids, { gone: false, chunkSize: 80 });
+      return;
+    }
+    // Afronden/toewijzen: tot 2 schrijfacties per taak; 120 blijft onder 500.
     for (const part of chunk(ids, 120)) {
       const batch = writeBatch(db);
       for (const id of part) {
         const task = tasks.find((t) => t.id === id);
         if (!task) continue;
-        if (action === "approve") {
-          applyApproveDeletes(batch, id);
-        } else if (action === "delete") {
-          batch.delete(doc(db, "tasks", id));
-          batch.delete(doc(db, "taskMeta", id));
-          addCompletionDelete(batch, id);
-        } else if (action === "finish") {
+        if (action === "finish") {
           batch.update(doc(db, "tasks", id), { status: "afgerond", completedAt: now, pendingAt: deleteField(), pendingBy: deleteField(), pendingByEmployeeId: deleteField() });
           if (task.status === "open") addAdminCompletion(batch, id);
         } else if (action === "assign") {
@@ -2517,6 +2548,7 @@ function renderTemplates() {
       <div class="template-actions">
         <button type="button" class="secondary" data-edit-template="${template.id}">Bewerken</button>
         <button type="button" class="secondary" data-pause-template="${template.id}">${template.paused ? "Hervatten" : "Pauzeren"}</button>
+        ${template.lastGeneratedFor ? dom`<button type="button" class="secondary" data-recreate-period="${template.id}">Periode opnieuw aanmaken</button>` : ""}
         <button type="button" class="danger" data-delete-template="${template.id}">Verwijderen</button>
       </div>
     </div>`));
@@ -2525,6 +2557,9 @@ function renderTemplates() {
   });
   list.querySelectorAll("[data-pause-template]").forEach((btn) => {
     btn.onclick = () => pauseTemplate(btn.dataset.pauseTemplate);
+  });
+  list.querySelectorAll("[data-recreate-period]").forEach((btn) => {
+    btn.onclick = () => recreatePeriod(btn.dataset.recreatePeriod);
   });
   list.querySelectorAll("[data-delete-template]").forEach((btn) => {
     btn.onclick = () => deleteTemplate(btn.dataset.deleteTemplate);
@@ -2935,11 +2970,62 @@ async function markPending(id) {
 
 // V4 punt 14: goedkeuren verwijdert de taak + taskMeta + taskCompletions (foto's zitten in de taak).
 // taskGone/{id} markeert de periode (herhaling) en voorkomt stilzwijgend terugzetten via restore.
+function occurrenceDateOf(task) {
+  if (!task) return "";
+  const due = normalizeGeneratedDate(task.occurrenceDate);
+  if (due) return due;
+  const id = task.id || "";
+  const rid = task.recurringId;
+  if (rid && id.startsWith(`${rid}_`)) return normalizeGeneratedDate(id.slice(rid.length + 1));
+  return "";
+}
+
+function lastGeneratedMapFor(ids) {
+  const map = new Map();
+  for (const id of ids) {
+    const task = tasks.find((t) => t.id === id) || rawTasks.find((t) => t.id === id);
+    const rid = task && task.recurringId;
+    const due = occurrenceDateOf(task);
+    if (!rid || !due) continue;
+    const tpl = templates.find((t) => t.id === rid);
+    const next = maxGeneratedDate(map.get(rid), tpl && tpl.lastGeneratedFor, due);
+    if (next) map.set(rid, next);
+  }
+  return map;
+}
+
+function applyLastGenerated(batch, map, rids) {
+  for (const rid of rids) {
+    const v = map.get(rid);
+    if (v) batch.update(doc(db, "recurring", rid), { lastGeneratedFor: v });
+  }
+}
+
 function applyApproveDeletes(batch, id) {
   batch.delete(doc(db, "tasks", id));
   batch.delete(doc(db, "taskMeta", id));
   addCompletionDelete(batch, id);
   batch.set(doc(db, "taskGone", id), { updatedAt: serverTimestamp() });
+}
+
+// Goedkeuren/verwijderen van herhaal-instanties: in dezelfde batch lastGeneratedFor = max(huidig, occurrenceDate).
+// Dedup per sjabloon (Firestore laat geen twee updates op hetzelfde doc in één batch toe). Chunk 80: tot 5 ops per taak + unieke updates, onder 500.
+async function commitRemovals(ids, { gone = false, chunkSize = 80 } = {}) {
+  const marks = lastGeneratedMapFor(ids);
+  for (const part of chunk(ids, chunkSize)) {
+    const batch = writeBatch(db);
+    const rids = new Set();
+    for (const id of part) {
+      batch.delete(doc(db, "tasks", id));
+      batch.delete(doc(db, "taskMeta", id));
+      addCompletionDelete(batch, id);
+      if (gone) batch.set(doc(db, "taskGone", id), { updatedAt: serverTimestamp() });
+      const task = tasks.find((t) => t.id === id) || rawTasks.find((t) => t.id === id);
+      if (task && task.recurringId && marks.has(task.recurringId)) rids.add(task.recurringId);
+    }
+    applyLastGenerated(batch, marks, rids);
+    await batch.commit();
+  }
 }
 
 async function approveTasksByIds(ids) {
@@ -2948,11 +3034,7 @@ async function approveTasksByIds(ids) {
   const confirmed = await confirmAction(approveConfirmText(okIds.length), { title: "Goedkeuren", confirmText: "Goedkeuren", danger: true });
   if (!confirmed) return false;
   const done = await safeWrite(async () => {
-    for (const part of chunk(okIds, 100)) {
-      const batch = writeBatch(db);
-      for (const id of part) applyApproveDeletes(batch, id);
-      await batch.commit();
-    }
+    await commitRemovals(okIds, { gone: true, chunkSize: 80 });
   });
   if (done) {
     showToast(okIds.length === 1 ? "Taak goedgekeurd en verwijderd." : `${okIds.length} taken goedgekeurd en verwijderd.`, "ok");
@@ -3027,11 +3109,7 @@ async function deleteTask(id) {
   const confirmed = await confirmAction(`Taak${task ? ` "${task.title}"` : ""} definitief verwijderen?`, { title: "Verwijderen", confirmText: "Verwijderen", danger: true });
   if (!confirmed) return;
   const ok = await safeWrite(async () => {
-    const batch = writeBatch(db);
-    batch.delete(doc(db, "tasks", id));
-    batch.delete(doc(db, "taskMeta", id));
-    addCompletionDelete(batch, id);
-    await batch.commit();
+    await commitRemovals([id], { gone: false, chunkSize: 80 });
   });
   if (ok) closeModal();
 }
@@ -3089,20 +3167,7 @@ async function cleanupOldCompleted() {
   );
   if (!confirmed) return;
   const ok = await safeWrite(async () => {
-    let batch = writeBatch(db);
-    let count = 0;
-    for (const task of old) {
-      batch.delete(doc(db, "tasks", task.id));
-      batch.delete(doc(db, "taskMeta", task.id));
-      addCompletionDelete(batch, task.id);
-      count += 3;
-      if (count >= 400) {
-        await batch.commit();
-        batch = writeBatch(db);
-        count = 0;
-      }
-    }
-    if (count) await batch.commit();
+    await commitRemovals(old.map((task) => task.id), { gone: false, chunkSize: 80 });
   });
   if (ok) showToast(`${old.length} oude taken verwijderd.`, "ok");
 }

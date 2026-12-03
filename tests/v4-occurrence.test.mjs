@@ -19,7 +19,7 @@ t("zelfde periode via id of occurrenceDate telt als opgenomen", isOccurrenceReco
 t("andere periode of sjabloon niet opgenomen", !isOccurrenceRecorded("rec-1", "2026-12-03", [{ id: "rec-1_2026-12-02", recurringId: "rec-1", occurrenceDate: "2026-12-02" }]) && !isOccurrenceRecorded("rec-1", "2026-12-03", [{ id: "rec-2_2026-12-03", recurringId: "rec-2", occurrenceDate: "2026-12-03" }]));
 t("taskGone (goneIds) blokkeert dezelfde periode", isOccurrenceRecorded("rec-1", "2026-12-03", [], new Set(["rec-1_2026-12-03"])) && isOccurrenceRecorded("rec-1", "2026-12-03", [], ["rec-1_2026-12-03"]));
 t("zonder marker en zonder taak: volgende periode mag", !isOccurrenceRecorded("rec-1", "2026-12-10", [], new Set(["rec-1_2026-12-03"])) && !hasOpenInstance("rec-1", [{ recurringId: "rec-1", status: "pending", occurrenceDate: "2026-12-03" }]));
-t("generateDueInstances leest taskGone in de transactie", /doc\(db, "taskGone", id\)/.test(src) && /gone.exists\(\)/.test(src));
+t("generateDueInstances schrijft lastGeneratedFor, niet taskGone", /lastGeneratedFor/.test(src) && /alreadyGeneratedFor/.test(src) && !/doc\(db, "taskGone"/.test(src));
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;
 console.log(`${pass}/${results.length} PASS`);

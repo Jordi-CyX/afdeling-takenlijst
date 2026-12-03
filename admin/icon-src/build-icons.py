@@ -55,7 +55,11 @@ FONT_CANDIDATES = [
 SIZES = {
     "icon-512.png": 512,
     "icon-192.png": 192,
+    "icon-maskable-512.png": 512,
+    "icon-maskable-192.png": 192,
     "apple-touch-icon.png": 180,
+    "favicon-32.png": 32,
+    "favicon-16.png": 16,
 }
 
 
@@ -231,6 +235,16 @@ def main() -> None:
         # rsvg may leave RGBA; chrome path already normalizes, but this is safe either way
         normalize_png(dest, size)
         print(f"Wrote {dest.relative_to(REPO_ADMIN.parent)} ({size}x{size})")
+    write_favicon()
+
+
+def write_favicon() -> None:
+    from PIL import Image
+    ico = REPO_ADMIN / "favicon.ico"
+    img32 = Image.open(ICONS / "favicon-32.png").convert("RGBA")
+    img16 = Image.open(ICONS / "favicon-16.png").convert("RGBA")
+    img32.save(ico, format="ICO", sizes=[(32, 32), (16, 16)], append_images=[img16])
+    print(f"Wrote {ico.relative_to(REPO_ADMIN.parent)}")
 
 
 if __name__ == "__main__":

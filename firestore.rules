@@ -641,9 +641,31 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // V4 (ZL lastGeneratedFor): geldige staff mag alleen lastGeneratedFor op een bestaand
+    // sjabloon zetten of verhogen (YYYY-MM-DD, nieuw >= oud, nabij vandaag). Andere velden
+    // blijven admin-only. Marge 31 dagen terug / 1 vooruit (plus 1 dag tijdzone in isNearToday):
+    // een maandelijkse termijn kan tot ~31 dagen in het verleden liggen; 1/1 zou die blokkeren.
+    function isGeneratedDate(s) {
+      return s is string && s.size() == 10 && s.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+    }
+
+    function hasGeneratedDate(data) {
+      return "lastGeneratedFor" in data && isGeneratedDate(data.lastGeneratedFor);
+    }
+
+    function isStaffLastGeneratedBump() {
+      return isValidStaff()
+        && resource != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["lastGeneratedFor"])
+        && hasGeneratedDate(request.resource.data)
+        && (!hasGeneratedDate(resource.data) || request.resource.data.lastGeneratedFor >= resource.data.lastGeneratedFor)
+        && isNearToday(request.resource.data.lastGeneratedFor, 31, 1);
+    }
+
     match /recurring/{recurringId} {
       allow read: if isAdmin() || isValidStaff();
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isStaffLastGeneratedBump();
     }
 
     // L1: streefdatum en andere adminvelden per taak; medewerkers kunnen dit niet lezen.

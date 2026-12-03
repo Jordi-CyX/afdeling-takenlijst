@@ -20,14 +20,17 @@ t("terugknop via sectionParent (onderdelen → Database)", /sectionParent/.test(
 t("setupDatabasePage koppelt tegels aan showSection", /function setupDatabasePage\(\)[\s\S]{0,200}data-db-go[\s\S]{0,120}showSection/.test(admin));
 t("db-controle-badge wordt bijgewerkt", /db-controle-badge/.test(admin));
 t("v4-roots aanwezig (beheer, login, bulk)", /id="v4-beheer-root"/.test(html) && /id="v4-login-root"/.test(html) && /id="bulk-bar"/.test(html));
-t("versie 32 overal", /ZEIKLIJST_ADMIN_VERSION = 32/.test(read("admin/version.js")) && !/\?v=31"/.test(html + admin + v2 + v4));
+t("versie 33 overal", /ZEIKLIJST_ADMIN_VERSION = 33/.test(read("admin/version.js")) && !/\?v=32"/.test(html + admin + v2 + v4));
 const cols = (v2.match(/BACKUP_COLLECTIONS = \[([\s\S]*?)\];/) || ["", ""])[1];
 t("ruwe back-up bevat closingChecklists, closingChecks, floorPlans, taskGone", ["closingChecklists", "closingChecks", "floorPlans", "taskGone"].every((c) => cols.includes(`"${c}"`)));
 t("ruwe back-up leest geen loginLookup/loginAccess/startCodes", !/"loginLookup"|"loginAccess"|"startCodes"/.test(cols) && /name === "settings" && d.id === "loginAccess"/.test(v2));
 t("busy-guard kent v4", /isV4Busy\(\)/.test(admin));
 t("medewerker verwijderen ruimt inlog en tellers op (B3)", /function removeEmployee[\s\S]*staffAccounts[\s\S]*staffDailyCounters[\s\S]*pinResetRequests[\s\S]*loginLookup/.test(admin) && /anonymizePlan/.test(admin));
 t("goedkeuren verwijdert (bevestiging + applyApproveDeletes + taskGone)", /approveConfirmText/.test(admin) && /function applyApproveDeletes/.test(admin) && /doc\(db, "taskGone"/.test(admin));
-t("punt 15: --bg-stripes alleen in admin.css, niet in styles.css", /--bg-stripes/.test(read("admin/admin.css")) && /repeating-linear-gradient\(45deg/.test(read("admin/admin.css")) && !/--bg-stripes/.test(read("styles.css")));
+t("lastGeneratedFor bij goedkeuren en verwijderen, periode opnieuw", /commitRemovals/.test(admin) && /lastGeneratedMapFor/.test(admin) && /Periode opnieuw aanmaken/.test(admin) && /latestDueOnOrBefore/.test(admin));
+t("punt 15: --bg-stripes alleen in styles.css, exacte ZL-waarde", /--bg-stripes:\s*repeating-linear-gradient\(45deg, transparent 0 14px, rgba\(0,0,0,\.035\) 14px 20px\)/.test(read("styles.css")) && !/--bg-stripes:/.test(read("admin/admin.css")));
+t("punt 15: strepen uit bij contrast", /prefers-contrast:\s*more/.test(read("styles.css")) && /prefers-contrast:\s*more/.test(read("admin/admin.css")));
+t("punt 16: ZLA-iconen Rubik Distressed, #F99D27, cache v33", /rubik-distressed/.test(read("admin/icon-src/build-icons.py")) && /#F99D27/.test(read("admin/icon-src/build-icons.py")) && /ZEIKLIJST_ADMIN_VERSION = 33/.test(read("admin/version.js")) && /icon-512\.png\?v=33/.test(read("admin/manifest.webmanifest")));
 for (const r of results) console.log(r.join(" | "));
 
 const pass = results.filter((r) => r[0] === "PASS").length;
