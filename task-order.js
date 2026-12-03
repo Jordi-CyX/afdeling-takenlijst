@@ -57,3 +57,17 @@ export function sortTasks(list, settings, tiebreak = () => "") {
     return String(tiebreak(a)).localeCompare(String(tiebreak(b)));
   });
 }
+
+// V4 B1: een claim is verouderd als de taak aan iemand anders is toegewezen
+// (niet "Allen" en niet zonder toewijzing). In de UI telt die claim niet mee.
+export function isStaleClaim(task) {
+  if (!task || !task.claimedBy || !task.claimedBy.employeeId) return false;
+  const assigneeId = task.assigneeId == null ? "" : String(task.assigneeId);
+  if (assigneeId === "ALLEN" || assigneeId === "") return false;
+  return String(task.claimedBy.employeeId) !== assigneeId;
+}
+
+export function effectiveClaim(task) {
+  if (!task || isStaleClaim(task)) return null;
+  return task.claimedBy || null;
+}

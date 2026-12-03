@@ -29,11 +29,11 @@
   }
 }
   </script>
-  <link rel="manifest" href="manifest.webmanifest?v=23">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=23">
-  <link rel="icon" href="favicon.ico?v=23" sizes="any">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=23">
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="manifest" href="manifest.webmanifest?v=24">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=24">
+  <link rel="icon" href="favicon.ico?v=24" sizes="any">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=24">
+  <link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body class="guest-app is-locked">
   <header>
@@ -75,7 +75,7 @@
 
   <div id="maintenance-screen" class="maintenance-screen hidden" role="alert" aria-live="assertive">
     <div class="login-screen-card staff-login-card maintenance-card">
-      <img src="logo.png?v=23" alt="" class="maintenance-logo" width="120" height="120">
+      <img src="logo.png?v=24" alt="" class="maintenance-logo" width="120" height="120">
       <h2>Zeiklijst is even in onderhoud</h2>
       <p id="maintenance-message" class="maintenance-message">Probeer het straks opnieuw.</p>
       <p class="made-by">Made by Jordi-CyX</p>
@@ -130,6 +130,11 @@
           <input type="text" id="staff-pin-name" name="username" maxlength="60" autocomplete="username" autocapitalize="words" spellcheck="false" required>
         </label>
         <label>
+          Afdelingscode
+          <input type="text" id="staff-dept-code" class="code-input" name="dept-code" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
+        </label>
+        <p class="staff-login-hint">Eerste keer op dit toestel? Vul de afdelingscode in van je leidinggevende. Daarna is alleen je pincode nodig.</p>
+        <label>
           Pincode
           <input type="password" id="staff-pin-input" class="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" required>
         </label>
@@ -177,8 +182,16 @@
           <option value="__none__">Zonder locatie</option>
         </select>
       </label>
+      <button type="button" id="floorplan-filter-btn" class="secondary floorplan-btn hidden" hidden>Plattegrond</button>
     </div>
     <p id="filter-hint" class="filter-hint hidden"></p>
+    <section id="closing-section" class="task-section closing-section hidden" hidden>
+      <button type="button" id="closing-toggle" class="closing-toggle" aria-expanded="true" aria-controls="closing-lists">
+        <span>Sluiten</span>
+        <span id="closing-count" class="closing-count"></span>
+      </button>
+      <div id="closing-lists" class="closing-lists"></div>
+    </section>
     <section id="section-open" class="task-section">
       <h2 id="heading-open">Openstaande taken</h2>
       <div id="task-list" class="task-list"></div>
@@ -195,6 +208,7 @@
       <button type="button" class="close" id="modal-close" aria-label="Sluiten">&times;</button>
       <h2 id="modal-title"></h2>
       <p id="modal-location" hidden></p>
+      <button type="button" id="modal-floorplan-btn" class="text-btn hidden" hidden>Plattegrond</button>
       <p id="modal-origin" class="task-origin hidden"></p>
       <p id="modal-assignee"></p>
       <div id="modal-status"></div>
@@ -202,6 +216,17 @@
       <div id="modal-description"></div>
       <div id="modal-photos"></div>
       <div id="modal-actions"></div>
+    </div>
+  </div>
+
+  <div id="floorplan-modal" class="modal hidden" hidden role="dialog" aria-modal="true" aria-labelledby="floorplan-title">
+    <div class="modal-content floorplan-content">
+      <button type="button" class="close" id="floorplan-close" aria-label="Sluiten">&times;</button>
+      <h2 id="floorplan-title">Plattegrond</h2>
+      <p id="floorplan-caption" class="floorplan-caption hidden" hidden></p>
+      <div class="floorplan-frame">
+        <img id="floorplan-img" alt="Plattegrond">
+      </div>
     </div>
   </div>
 
@@ -292,7 +317,7 @@
 
   <div id="app-version-label" class="app-version-label" title="App-versie" hidden></div>
 
-  <script src="app-version.js?v=23"></script>
-  <script type="module" src="app.js?v=23"></script>
+  <script src="app-version.js?v=24"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

@@ -32,10 +32,6 @@ export const SEED_EMPLOYEES = [
   "Jane", "Aart", "Edwin", "Daan", "Reda", "Akif", "Finn", "Tim", "Guido", "Renato", "Alex"
 ];
 
-export const STORAGE_TASKS = "takenlijst";
-export const STORAGE_TEMPLATES = "takenlijst-templates";
-export const STORAGE_MIGRATED = "takenlijst-migrated-to-firebase";
-
 const MAX_PHOTOS = 4;
 const MAX_EDGE = 1000;
 const JPEG_QUALITY = 0.6;
@@ -117,26 +113,12 @@ export function escapeAttr(str) {
   return escapeHtml(str);
 }
 
-export function safeParse(raw, fallback) {
-  if (!raw) return fallback;
-  try {
-    const value = JSON.parse(raw);
-    return value == null ? fallback : value;
-  } catch {
-    return fallback;
-  }
-}
-
 export function employeeSlug(name) {
   return "emp-" + String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 export function normalizeName(name) {
   return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-export function staffEmail(employeeId, pinVersion) {
-  return `emp-${employeeId}-v${Number(pinVersion) || 0}@zeiklijst.app`;
 }
 
 export function staffPassword(pin, employeeId) {
@@ -449,6 +431,15 @@ export function assertDocSize(payload, extraMessage = "") {
   }
 }
 
+// V4 B2: geen nieuwe instantie zolang er van hetzelfde sjabloon nog een open taak is.
+// Een pending- of afgeronde instantie blokkeert niet. Pure helper, getest in zl-tests/recurring-b2.test.mjs.
+export function hasOpenInstance(templateId, tasks) {
+  if (!templateId) return false;
+  return (Array.isArray(tasks) ? tasks : []).some(
+    (t) => t && t.recurringId === templateId && t.status === "open"
+  );
+}
+
 export async function generateDueInstances(templates, tasks) {
   const today = amsterdamDateKey();
   for (const template of templates) {
@@ -457,6 +448,7 @@ export async function generateDueInstances(templates, tasks) {
     if (!due) continue;
     const id = `${template.id}_${due}`;
     if (tasks.some((t) => t.id === id || (t.recurringId === template.id && t.occurrenceDate === due))) continue;
+    if (hasOpenInstance(template.id, tasks)) continue;
     const payload = serializeTask({
       title: template.title,
       description: template.description,

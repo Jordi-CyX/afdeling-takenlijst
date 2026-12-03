@@ -1,6 +1,6 @@
 // Versioned URL so an HTTP-cached app-version.js can never give a new worker the old cache name.
-importScripts("./app-version.js?v=23");
-const CACHE_NAME = self.APP_CACHE_NAME || "zeiklijst-v23";
+importScripts("./app-version.js?v=24");
+const CACHE_NAME = self.APP_CACHE_NAME || "zeiklijst-v24";
 const FIREBASE_SDK = "12.6.0";
 const ASSETS = [
   "./",
@@ -9,6 +9,7 @@ const ASSETS = [
   "./app.js",
   "./app-version.js",
   "./task-order.js",
+  "./login-lookup.js",
   "./staff-auth.js",
   "./limits.js",
   "./shared.js",

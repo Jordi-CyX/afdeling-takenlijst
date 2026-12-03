@@ -25,8 +25,9 @@ import {
   formatStartCode,
   isValidStartCode,
   normalizeName
-} from "./shared.js?v=23";
-import { sendResetRequest } from "./limits.js?v=23";
+} from "./shared.js?v=24";
+import { sendResetRequest } from "./limits.js?v=24";
+import { loginLookupId, normalizeLoginCode, formatLoginCode, isValidLoginCode } from "./login-lookup.js?v=24";
 
 // Login model: ZLA contract zla-step3-status.md (audit H1/M1/M2).
 // - Claim (first time, new device, after reset): ONLY the start code.
@@ -48,6 +49,12 @@ const LEGACY_KEYS = [
   "zeiklijst-staff-login-key"
 ];
 const STORAGE_PIN_FAILS = "zeiklijst-staff-pin-fails";
+const STORAGE_DEPT_CODE = "zeiklijst-staff-dept-code";
+const STORAGE_LOOKUP_FAILS = "zeiklijst-staff-lookup-fails";
+const LOOKUP_SOFT_FAILS = 5;
+const LOOKUP_SOFT_WAIT_MS = 10 * 60 * 1000;
+const LOOKUP_HARD_FAILS = 10;
+const LOOKUP_HARD_WAIT_MS = 60 * 60 * 1000;
 const LEGACY_RESET_KEY = "zeiklijst-staff-last-reset"; // replaced by server pinResetLimits (step 4)
 
 const PIN_LENGTH = 6;
@@ -65,8 +72,10 @@ const MSG_RESET_SENT = "Verzoek verstuurd. Je leidinggevende geeft je persoonlij
 const MSG_RESET_SENT_AGAIN = "Je verzoek is al verstuurd. Je leidinggevende geeft je persoonlijk een nieuwe startcode.";
 const MSG_OFFLINE = "Geen verbinding. Probeer het opnieuw als je weer online bent.";
 const MSG_TIMEOUT = "Het duurt te lang (geen antwoord binnen 15 seconden). Controleer je verbinding, sluit andere tabbladen met Zeiklijst of de beheer-app, en probeer het opnieuw.";
-const MSG_NOT_ON_DEVICE = "Op dit toestel is nog geen account met deze naam. Kies \u2018Registreren\u2019 en vul je startcode in (één keer per toestel).";
-const MSG_FIRST_TIME = "Eerste keer op dit toestel? Kies \u2018Registreren\u2019 en vul de startcode in van je leidinggevende.";
+const MSG_NOT_ON_DEVICE = "Vul je afdelingscode in (eerste keer op dit toestel), of kies \u2018Registreren\u2019 met een startcode.";
+const MSG_FIRST_TIME = "Eerste keer op dit toestel? Vul je afdelingscode in, of kies \u2018Registreren\u2019 als je een startcode hebt.";
+const MSG_LOOKUP = "Afdelingscode, naam of pincode klopt niet.";
+const MSG_LOOKUP_WAIT = "Te vaak een onjuiste poging. Wacht even en probeer het opnieuw, of vraag je leidinggevende om hulp.";
 const NETWORK_TIMEOUT_MS = 15000;
 
 let currentStaff = null;
@@ -197,6 +206,54 @@ function clearPinFails(employeeId) {
   const all = readPinFails();
   delete all[employeeId];
   localStorage.setItem(STORAGE_PIN_FAILS, JSON.stringify(all));
+}
+
+function loadDeptCode() {
+  try {
+    const v = normalizeLoginCode(localStorage.getItem(STORAGE_DEPT_CODE) || "");
+    return isValidLoginCode(v) ? v : "";
+  } catch { return ""; }
+}
+
+function saveDeptCode(code) {
+  const v = normalizeLoginCode(code);
+  if (isValidLoginCode(v)) {
+    try { localStorage.setItem(STORAGE_DEPT_CODE, v); } catch { /* ignore */ }
+  }
+}
+
+function readLookupFails() {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORAGE_LOOKUP_FAILS) || "null");
+    if (!v || typeof v !== "object") return { n: 0, until: 0 };
+    return { n: Number(v.n) || 0, until: Number(v.until) || 0 };
+  } catch { return { n: 0, until: 0 }; }
+}
+
+function lookupBlockedUntil() {
+  const v = readLookupFails();
+  return v.until > Date.now() ? v.until : 0;
+}
+
+function recordLookupFail() {
+  const prev = readLookupFails();
+  const n = prev.n + 1;
+  const wait = n >= LOOKUP_HARD_FAILS ? LOOKUP_HARD_WAIT_MS : (n >= LOOKUP_SOFT_FAILS ? LOOKUP_SOFT_WAIT_MS : 0);
+  const until = wait ? Date.now() + wait : 0;
+  try { localStorage.setItem(STORAGE_LOOKUP_FAILS, JSON.stringify({ n, until })); } catch { /* ignore */ }
+  return { n, until };
+}
+
+function clearLookupFails() {
+  try { localStorage.removeItem(STORAGE_LOOKUP_FAILS); } catch { /* ignore */ }
+}
+
+function fillDeptCodeField() {
+  const el = $("staff-dept-code");
+  if (el && !el.value) {
+    const known = loadDeptCode();
+    if (known) el.value = formatLoginCode(known);
+  }
 }
 
 // v3a: time-out (~15 s) zodat de startcode niet eindeloos blijft hangen.
@@ -336,6 +393,7 @@ function showStep(step, options = {}) {
     const nameInput = $("staff-pin-name");
     if (nameInput && !options.keepName) nameInput.value = device && device.name ? device.name : "";
     if (!device && !options.notice) setText("staff-pin-notice", MSG_FIRST_TIME);
+    fillDeptCodeField();
   }
   if (step === "setup") {
     const hello = $("staff-setup-hello");
@@ -682,6 +740,53 @@ async function onPinSetupSubmit(event) {
 
 // --- PIN login -------------------------------------------------------------
 
+async function loginWithLookup(code, name, pin) {
+  const blocked = lookupBlockedUntil();
+  if (blocked) {
+    setText("staff-pin-error", MSG_LOOKUP_WAIT);
+    return;
+  }
+  try {
+    await ensureAnonymous();
+    const id = await loginLookupId(code, name);
+    const snap = await withTimeout(getDoc(doc(db, "loginLookup", id)));
+    if (!snap.exists()) {
+      const fails = recordLookupFail();
+      setText("staff-pin-error", fails.until ? MSG_LOOKUP_WAIT : MSG_LOOKUP);
+      return;
+    }
+    const data = snap.data() || {};
+    const employeeId = String(data.employeeId || "").trim();
+    const loginKey = String(data.loginKey || "").trim();
+    const pinVersion = Number(data.pinVersion);
+    if (!employeeId || !loginKey || !Number.isFinite(pinVersion)) {
+      const fails = recordLookupFail();
+      setText("staff-pin-error", fails.until ? MSG_LOOKUP_WAIT : MSG_LOOKUP);
+      return;
+    }
+    const staff = {
+      employeeId,
+      pinVersion: Math.trunc(pinVersion),
+      loginKey,
+      name
+    };
+    if (auth.currentUser) await signOut(auth).catch(() => {});
+    await withTimeout(signInWithEmailAndPassword(auth, expectedEmail(staff), staffPassword(pin, employeeId)));
+    clearLookupFails();
+    clearPinFails(employeeId);
+    saveDeptCode(code);
+    await finishSession(staff);
+  } catch (err) {
+    if (isWrongPin(err) || isPermission(err)) {
+      const fails = recordLookupFail();
+      setText("staff-pin-error", fails.until ? MSG_LOOKUP_WAIT : MSG_LOOKUP);
+      await signOut(auth).catch(() => {});
+      return;
+    }
+    throw err;
+  }
+}
+
 async function onPinSubmit(event) {
   event.preventDefault();
   if (busy) return;
@@ -694,13 +799,27 @@ async function onPinSubmit(event) {
     setText("staff-pin-error", "Vul je naam in.");
     return;
   }
-  const device = findAccountByName(name);
-  if (!device) {
-    setText("staff-pin-error", MSG_NOT_ON_DEVICE);
-    return;
-  }
   if (!validPin(pin)) {
     setText("staff-pin-error", `Vul je pincode van ${PIN_LENGTH} cijfers in.`);
+    return;
+  }
+  const device = findAccountByName(name);
+  const deptCode = normalizeLoginCode(($("staff-dept-code") && $("staff-dept-code").value) || loadDeptCode());
+  if (!device) {
+    if (!isValidLoginCode(deptCode)) {
+      setText("staff-pin-error", MSG_NOT_ON_DEVICE);
+      const codeEl = $("staff-dept-code");
+      if (codeEl) { try { codeEl.focus(); } catch { /* ignore */ } }
+      return;
+    }
+    setBusy(form, true);
+    try {
+      await loginWithLookup(deptCode, name, pin);
+    } catch (err) {
+      setText("staff-pin-error", genericError(err, "Inloggen"));
+    } finally {
+      setBusy(form, false);
+    }
     return;
   }
   setBusy(form, true);
@@ -709,6 +828,7 @@ async function onPinSubmit(event) {
     if (auth.currentUser) await signOut(auth).catch(() => {});
     await withTimeout(signInWithEmailAndPassword(auth, expectedEmail(device), staffPassword(pin, device.employeeId)));
     clearPinFails(device.employeeId);
+    if (isValidLoginCode(deptCode)) saveDeptCode(deptCode);
     setBusy(form, false);
     await finishSession({ ...device });
   } catch (err) {
@@ -835,6 +955,12 @@ function bindUi() {
   });
   const codeInput = $("staff-code-input");
   if (codeInput) startCodeInput(codeInput);
+  const deptInput = $("staff-dept-code");
+  if (deptInput) {
+    deptInput.addEventListener("input", () => {
+      deptInput.value = formatLoginCode(deptInput.value);
+    });
+  }
   on("logout-btn", "click", () => { logoutStaff(); });
 }
 
