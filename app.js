@@ -1360,6 +1360,19 @@ function closeModal() {
   currentTaskId = null;
 }
 
+function isMissingDocumentError(err) {
+  const code = String((err && err.code) || "");
+  const message = String((err && err.message) || err || "");
+  return code === "not-found"
+    || code === "firestore/not-found"
+    || /not-found|No document to update|NOT_FOUND/i.test(`${code} ${message}`);
+}
+
+function reportTaskGone(id) {
+  if (currentTaskId === id) closeModal();
+  showToast("Deze taak is niet meer beschikbaar.", "error");
+}
+
 function writeErrorMessage(err) {
   const code = String((err && err.code) || "");
   const message = String((err && err.message) || err || "");
@@ -1368,6 +1381,7 @@ function writeErrorMessage(err) {
     || code === "firestore/unavailable"
     || /unavailable|offline|Failed to get document|network/i.test(`${code} ${message}`);
   if (offline) return "Geen verbinding. Probeer het opnieuw als je weer online bent.";
+  if (isMissingDocumentError(err)) return "Deze taak is niet meer beschikbaar.";
   if (code === "permission-denied" || code === "firestore/permission-denied" || /permission-denied/i.test(`${code} ${message}`)) {
     return "Geen toestemming om deze taak te wijzigen.";
   }
@@ -1432,7 +1446,11 @@ async function guardedToggle(fn) {
 async function setClaim(id, claim) {
   const task = tasks.find((item) => item.id === id);
   const staff = getCurrentStaff();
-  if (!task || !staff || task.status !== "open" || !canToggle(task)) return;
+  if (!task) {
+    reportTaskGone(id);
+    return;
+  }
+  if (!staff || task.status !== "open" || !canToggle(task)) return;
   try {
     if (claim) {
       if (effectiveClaim(task)) {
@@ -1451,13 +1469,21 @@ async function setClaim(id, claim) {
       showToast("Taak losgelaten.", "success");
     }
   } catch (err) {
+    if (isMissingDocumentError(err)) {
+      reportTaskGone(id);
+      return;
+    }
     showToast(isPermissionDenied(err) ? "Oppakken is nog niet beschikbaar." : writeErrorMessage(err), "error");
   }
 }
 
 async function markPending(id) {
   const task = tasks.find((item) => item.id === id);
-  if (!task || task.status !== "open") return;
+  if (!task) {
+    reportTaskGone(id);
+    return;
+  }
+  if (task.status !== "open") return;
   if (!canToggle(task)) {
     showToast("Je kunt alleen je eigen taken of taken voor Allen afvinken.", "error");
     return;
@@ -1485,13 +1511,21 @@ async function markPending(id) {
     closeModal();
     showToast("Taak is ter controle gezet.", "success");
   } catch (err) {
+    if (isMissingDocumentError(err)) {
+      reportTaskGone(id);
+      return;
+    }
     showToast(writeErrorMessage(err), "error");
   }
 }
 
 async function unmarkPending(id) {
   const task = tasks.find((item) => item.id === id);
-  if (!task || task.status !== "pending") return;
+  if (!task) {
+    reportTaskGone(id);
+    return;
+  }
+  if (task.status !== "pending") return;
   if (!canToggle(task) || !canUntick(task)) {
     showToast("Alleen wie de taak afvinkte kan dit terugzetten.", "error");
     return;
@@ -1514,6 +1548,10 @@ async function unmarkPending(id) {
     closeModal();
     showToast("Afvinken ongedaan gemaakt.", "success");
   } catch (err) {
+    if (isMissingDocumentError(err)) {
+      reportTaskGone(id);
+      return;
+    }
     showToast(
       isPermissionDenied(err)
         ? "Alleen wie de taak afvinkte kan dit terugzetten."

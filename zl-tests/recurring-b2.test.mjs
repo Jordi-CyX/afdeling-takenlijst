@@ -1,18 +1,31 @@
 // node zl-tests/recurring-b2.test.mjs  (geen emulator nodig)
-// Controleert hasOpenInstance in shared.js en dat generateDueInstances die helper aanroept.
+// Controleert hasOpenInstance in shared.js en dat dueInstanceToCreate die helper aanroept.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 
 const sharedSrc = fs.readFileSync(new URL("../shared.js", import.meta.url), "utf8");
 const start = sharedSrc.indexOf("export function hasOpenInstance(templateId, tasks)");
 assert.ok(start >= 0, "hasOpenInstance ontbreekt in shared.js");
-assert.match(sharedSrc, /if \(hasOpenInstance\(template\.id, tasks\)\) continue;/);
+assert.match(sharedSrc, /hasOpenInstance\(template\.id, list\)/);
+assert.match(sharedSrc, /dueInstanceToCreate\(template, tasks, today\)/);
 
 const after = sharedSrc.slice(start);
-const end = after.indexOf("\nexport async function generateDueInstances");
-assert.ok(end > 0, "hasOpenInstance moet direct vóór generateDueInstances staan");
-const block = after.slice(0, end).replace(/^export function hasOpenInstance\(templateId, tasks\)\s*\{/, "").replace(/\}\s*$/, "");
+const brace = after.indexOf("{");
+let depth = 0;
+let end = -1;
+for (let i = brace; i < after.length; i++) {
+  const ch = after[i];
+  if (ch === "{") depth += 1;
+  else if (ch === "}") {
+    depth -= 1;
+    if (depth === 0) {
+      end = i;
+      break;
+    }
+  }
+}
+assert.ok(end > brace, "hasOpenInstance-body niet gevonden");
+const block = after.slice(brace + 1, end);
 const hasOpenInstance = new Function("templateId", "tasks", block);
 
 let passed = 0;
