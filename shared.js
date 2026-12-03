@@ -29,7 +29,7 @@ export const WEEKDAYS = [
 ];
 
 export const SEED_EMPLOYEES = [
-  "Jane", "Aart", "Edwin", "Daan", "Reda", "Akif", "Finn", "Tim", "Guido", "Renato", "Alex"
+  "Medewerker A", "Medewerker B", "Medewerker C"
 ];
 
 const MAX_PHOTOS = 4;
