@@ -21,7 +21,7 @@
 //   Dag = kalenderdag in UTC+1 (Amsterdamse wintertijd; in de zomer wisselt de dag om 01:00).
 // - Admin v24: employeeDetails/{employeeId} (extra gegevens per medewerker), alleen admin,
 //   vaste veldenlijst (role, department, workdays, note); geen gevoelige persoonsgegevens.
-//   Afdeling staat alleen hier, niet in employees/{id} (medewerkers en reader lezen dat).
+//   Afdeling staat alleen hier, niet in employees/{id} (medewerkers lezen hun eigen doc; sinds V4.1 de reader niet meer).
 // BUILD V2 (19-11-2026, zla-build-v2) – zie zla-build-v2-datamodel.md
 // - settings/locations: vaste locatielijst (admin beheert, medewerkers lezen). Eigen taken van
 //   medewerkers MOETEN een locationId uit labels hebben en location == het label.
@@ -31,7 +31,7 @@
 //   het eigen doc; reader niets). Afvinken schrijft geen naam/tijd meer op de taak zelf.
 // - auditConfig (alleen admin), audits (admin schrijft, admin + reader lezen), reader leest reports.
 // V3A DEEL 1 (23-11-2026, admin v28) – zie zla-v3a-data-afspraak.md
-// - settings/maintenance = {enabled, message <= 300, updatedAt}: lezen door iedereen (ook zonder login), schrijven admin.
+// - settings/maintenance = {enabled, message <= 300, updatedAt} (v4.1: + endsAt): lezen door iedereen (ook zonder login), schrijven admin.
 // - tasks: claimedBy {employeeId, name} + claimedAt. Medewerker zet alleen zichzelf (open taak, niet door een ander
 //   opgepakt) of haalt de eigen claim weg; de admin mag de claim zetten of weghalen.
 // - auditVariants/{variantId} = {name, compare, active?, order?, version, sections, createdAt?, updatedAt}: alleen admin.
@@ -61,6 +61,13 @@
 // - Inloggen met afdelingscode + naam + pincode (Jordi 10:37, aanbeveling A, code per afdeling): settings/loginAccess
 //   (alleen admin) en loginLookup/{sha256} (get voor elke ingelogde/anonieme gebruiker op een exacte sleutel, geen list,
 //   geen naam in het doc; alleen admin schrijft).
+// V4.1 (03-12-2026, admin v35 / ZL v25) – zie zla-v4-1-data-afspraak.md. Alleen wijzigingen t.o.v. v4.0 (0586f2b):
+// - Punt 2: toewijzen weg. Elke geldige medewerker mag elke taak afvinken/oppakken (isOwnOrSharedTask = true);
+//   eigen taak zonder assignee-velden of met "ALLEN"/"Allen"; herhaal-instanties zonder (of met lege) assignee-velden,
+//   ook als het sjabloon nog een oude toewijzing heeft;
+//   geen V7-uitzondering meer voor de toegewezen persoon bij oppakken.
+// - Punt 3: settings/maintenance.endsAt (optioneel, timestamp in de toekomst, max. 7 dagen).
+// - Punt 7: employees: get alleen admin of het eigen doc, list alleen admin (de reader leest de namenlijst niet meer).
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -170,8 +177,8 @@ service cloud.firestore {
     function templateMatches(task, tpl) {
       return task.title == tpl.title
         && task.description == tpl.description
-        && task.assigneeId == (("assigneeId" in tpl) ? tpl.assigneeId : "")
-        && task.assigneeName == (("assigneeName" in tpl) ? tpl.assigneeName : "")
+        // V4.1 punt 2: geen vergelijking van assignee-velden meer (een oude toewijzing op het sjabloon blokkeert
+        // de instantie dus niet vóór de migratie); de instantie zelf mag ze alleen leeg of afwezig hebben.
         && (("location" in task) ? task.location : "") == (("location" in tpl) ? tpl.location : "")
         && task.photos == (("photos" in tpl) ? tpl.photos : [])
         && task.get("locationId", "") == tpl.get("locationId", "")
@@ -215,8 +222,8 @@ service cloud.firestore {
         && data.status == "open"
         && data.title is string
         && data.description is string
-        && data.assigneeId is string
-        && data.assigneeName is string
+        && data.get("assigneeId", "") == ""
+        && data.get("assigneeName", "") == ""
         && isIsoDateTime(data.createdAt)
         && isNearToday(data.createdAt, 1, 1)
         && isNearToday(data.occurrenceDate, 1, 1)
@@ -236,9 +243,9 @@ service cloud.firestore {
         || request.resource.data.pendingByEmployeeId == null;
     }
 
-    // L2: alleen eigen taak, taak voor "Allen" of niet-toegewezen taak.
+    // V4.1 punt 2 (was L2): toewijzen is weg; iedere geldige medewerker mag elke taak afvinken/oppakken.
     function isOwnOrSharedTask() {
-      return resource.data.get("assigneeId", "") in [staffEmployeeId(), "ALLEN", "", null];
+      return true;
     }
 
     function taskPath(taskId) {
@@ -319,10 +326,9 @@ service cloud.firestore {
         && data.title.size() <= 120
         && (!("description" in data) || (data.description is string && data.description.size() <= 2000))
         && isValidLocationRef(data)
-        // Toewijzing (19-11, eigenaar 12:20): de maker zelf (met eigen naam) of "Allen".
-        // Een collega toewijzen kan een medewerker niet.
-        && ((data.assigneeId == staffEmployeeId() && data.assigneeName == staffEmployee().name)
-          || (data.assigneeId == "ALLEN" && data.assigneeName == "Allen"))
+        // V4.1 punt 2: geen persoonlijke toewijzing meer; velden weg, of "ALLEN"/"Allen" (overgang voor ZL v24).
+        && ((!("assigneeId" in data) && !("assigneeName" in data))
+          || (data.get("assigneeId", "") == "ALLEN" && data.get("assigneeName", "") == "Allen"))
         && data.status == "open"
         && isIsoDateTime(data.createdAt)
         && isNearToday(data.createdAt, 1, 1)
@@ -411,10 +417,8 @@ service cloud.firestore {
         && (
           (
             resource.data.status == "open"
-            // V4 (B1, V7): ook als de claimhouder niet meer de toegewezen persoon is en de aanvrager dat wel is.
-            && (currentClaimEmployeeId() in [null, staffEmployeeId()]
-              || (resource.data.get("assigneeId", "") == staffEmployeeId()
-                && currentClaimEmployeeId() != resource.data.get("assigneeId", "")))
+            // V4.1 punt 2: geen toewijzing meer, dus geen V7-uitzondering; vrij of al van jezelf.
+            && currentClaimEmployeeId() in [null, staffEmployeeId()]
             && d.claimedBy == {"employeeId": staffEmployeeId(), "name": staffEmployee().name}
             && d.claimedAt == request.time
           )
@@ -494,12 +498,15 @@ service cloud.firestore {
     }
 
     // V3A: settings/maintenance = {enabled, message (<= 300, optioneel), updatedAt}.
+    // V4.1 punt 3: endsAt (optioneel) = eindtijd als timestamp in de toekomst, max. 7 dagen; null/weg = geen timer.
     function isValidMaintenanceDoc() {
       let d = request.resource.data;
-      return d.keys().hasOnly(["enabled", "message", "updatedAt"])
+      return d.keys().hasOnly(["enabled", "message", "endsAt", "updatedAt"])
         && d.keys().hasAll(["enabled", "updatedAt"])
         && d.enabled is bool
         && (!("message" in d) || (d.message is string && d.message.size() <= 300))
+        && (!("endsAt" in d) || d.endsAt == null
+          || (d.endsAt is timestamp && d.endsAt > request.time && d.endsAt <= request.time + duration.value(7, "d")))
         && d.updatedAt == request.time;
     }
 
@@ -700,9 +707,10 @@ service cloud.firestore {
         && staffAccount().pinVersion == employeePinVersion(resource.data);
     }
 
+    // V4.1 punt 7: ZL leest alleen het eigen doc (name, active, pinVersion), geen lijst. De reader niet meer.
     match /employees/{employeeId} {
-      allow get: if isAdmin() || isReader() || isOwnEmployeeDoc(employeeId);
-      allow list: if isAdmin() || isReader();
+      allow get: if isAdmin() || isOwnEmployeeDoc(employeeId);
+      allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
 

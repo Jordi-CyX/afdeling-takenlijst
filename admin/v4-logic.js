@@ -80,7 +80,7 @@ export function urgentAgeText(task, now = Date.now()) {
 // ---------- Punt 2: bulkacties ----------
 export const BULK_ACTIONS = ["finish", "delete", "assign"];
 
-// Welke geselecteerde taken doen mee? Afronden/toewijzen: niet als al afgerond. Verwijderen: alles.
+// Welke geselecteerde taken doen mee? Afronden: niet als al afgerond. Verwijderen: alles.
 export function bulkEligible(tasks, ids, action) {
   const set = new Set(ids || []);
   const chosen = (tasks || []).filter((t) => set.has(t.id));
@@ -88,18 +88,13 @@ export function bulkEligible(tasks, ids, action) {
   return { ids: ok.map((t) => t.id), skipped: chosen.length - ok.length, missing: set.size - chosen.length };
 }
 
-export function bulkConfirmText(action, n, assigneeName = "") {
+export function bulkConfirmText(action, n) {
   const w = n === 1 ? "taak" : "taken";
   if (action === "finish") return `${n} ${w} als afgerond markeren?`;
   if (action === "delete") return `${n} ${w} definitief verwijderen? Dit kan niet ongedaan worden gemaakt.`;
-  if (action === "assign") return `${n} ${w} toewijzen aan ${assigneeName || "Allen"}? Een "Opgepakt door" wordt daarbij gewist.`;
   return "";
 }
 
-// B1: toewijzen wist altijd de claim (del = deleteField-sentinel van Firestore).
-export function assignUpdate(assignee, del) {
-  return { assigneeId: assignee.assigneeId, assigneeName: assignee.assigneeName, claimedBy: del, claimedAt: del };
-}
 
 // Firestore-batches: max. 500 schrijfacties; wij houden 400 aan.
 export function chunk(list, size = 400) {
@@ -113,12 +108,13 @@ export const ANON_NAME = "Oud-medewerker";
 export const ANON_ID = "verwijderd";
 
 // Geeft een lijst { col, id, update } (update met veldpaden) voor oude gegevens van deze medewerker.
-export function anonymizePlan(employeeId, name, { tasks = [], completions = [], reports = [], audits = [], closingChecks = [] } = {}) {
+// V4.1: ts = serverTimestamp-sentinel; closingChecks vereisen updatedAt == request.time (anders weigeren de regels).
+// V4.1 punt 2: geen assigneeName meer (toewijzen is weg; oude toewijzingen wist admin.js apart).
+export function anonymizePlan(employeeId, name, { tasks = [], completions = [], reports = [], audits = [], closingChecks = [] } = {}, { ts = null } = {}) {
   const same = (n) => typeof n === "string" && name && n.trim().toLowerCase() === String(name).trim().toLowerCase();
   const out = [];
   for (const t of tasks) {
     const u = {};
-    if (t.assigneeId === employeeId || (same(t.assigneeName) && t.assigneeId === employeeId)) u.assigneeName = ANON_NAME;
     if (t.createdByEmployeeId === employeeId && t.createdByName) u.createdByName = ANON_NAME;
     if (t.claimedBy && t.claimedBy.employeeId === employeeId) u["claimedBy.name"] = ANON_NAME;
     if (t.pendingByEmployeeId === employeeId && t.pendingBy) u.pendingBy = ANON_NAME;
@@ -130,7 +126,7 @@ export function anonymizePlan(employeeId, name, { tasks = [], completions = [], 
   for (const c of closingChecks) {
     const u = {};
     for (const [itemId, v] of Object.entries(c.items || {})) if (v && v.by === employeeId) u[`items.${itemId}.by`] = ANON_ID;
-    if (Object.keys(u).length) out.push({ col: "closingChecks", id: c.id, update: u });
+    if (Object.keys(u).length) out.push({ col: "closingChecks", id: c.id, update: { ...u, updatedAt: ts } });
   }
   return out;
 }

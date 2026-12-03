@@ -85,7 +85,8 @@ function claim(db, uid, { employeeId, pinVersion, code, markUsed = true, usedBy 
 }
 const staffCtx = (uid, em = "x@zeiklijst.app") => env.authenticatedContext(uid, { email: em }).firestore();
 const anonCtx = () => env.authenticatedContext("anon1", { firebase: { sign_in_provider: "anonymous" } }).firestore();
-const staffTask = (over = {}) => ({ title: "Lamp kapot", description: "", location: "Pad 16", locationId: "pad-16", assigneeId: "emp-staff", assigneeName: "Staff", status: "open", createdAt: iso(), photos: [], createdByRole: "staff", createdByEmployeeId: "emp-staff", createdByName: "Staff", adminReview: "nieuw", recurringId: null, occurrenceDate: null, pendingAt: null, pendingBy: null, completedAt: null, ...over });
+// V4.1 punt 2: een eigen taak van een medewerker heeft geen assignee-velden meer.
+const staffTask = (over = {}) => ({ title: "Lamp kapot", description: "", location: "Pad 16", locationId: "pad-16", status: "open", createdAt: iso(), photos: [], createdByRole: "staff", createdByEmployeeId: "emp-staff", createdByName: "Staff", adminReview: "nieuw", recurringId: null, occurrenceDate: null, pendingAt: null, pendingBy: null, completedAt: null, ...over });
 const report = (over = {}) => ({ description: "App hangt", employeeId: "emp-staff", employeeName: "Staff", createdAt: ST(), appVersion: "18", device: "iPhone", status: "nieuw", ...over });
 // Build v2: afvinken = batch van taak (alleen status) + taskCompletions/{taskId} (wie, servertijd).
 const completion = (over = {}) => ({ employeeId: "emp-staff", name: "Staff", at: ST(), ...over });
@@ -214,7 +215,7 @@ await t("L3", "anoniem: employees-doc get faalt", () => assertFails(anonCtx().do
 await t("L2", "eigen taak afvinken slaagt", () => assertSucceeds(tickB(staffCtx("u-staff"), "t-own")));
 await t("L2", "niet-toegewezen taak afvinken slaagt", () => assertSucceeds(tickB(staffCtx("u-staff"), "t1")));
 await t("L2", "taak voor Allen afvinken slaagt", () => assertSucceeds(tickB(staffCtx("u-staff"), "t-allen")));
-await t("L2", "taak van iemand anders afvinken faalt", () => assertFails(tickB(staffCtx("u-staff"), "t-mwa")));
+await t("L2", "v4.1: taak die (oud) aan een collega is toegewezen afvinken slaagt (toewijzen is weg)", () => assertSucceeds(tickB(staffCtx("u-staff"), "t-mwa")));
 await t("L2", "afvinken zonder taskCompletions-doc faalt", () => assertFails(tickB(staffCtx("u-staff"), "t-own", { withComp: false })));
 await t("L2", "afvinken met andermans employeeId in completion faalt", () => assertFails(tickB(staffCtx("u-staff"), "t-own", { comp: { employeeId: "emp-mwa" } })));
 await t("L2", "andermans oude afvinking terugzetten faalt", () => assertFails(untickB(staffCtx("u-staff"), "t-pending-mwb", { delComp: false })));
@@ -465,8 +466,8 @@ const DEL = () => firebase.firestore.FieldValue.delete();
 const zlTick = (db, id, emp = "emp-staff", name = "Staff") => { const b = db.batch(); b.update(db.doc(`tasks/${id}`), { status: "pending", pendingAt: DEL(), pendingBy: DEL(), pendingByEmployeeId: DEL() }); b.set(db.doc(`taskCompletions/${id}`), { employeeId: emp, name, at: ST() }); return b.commit(); };
 const zlUntickOwn = (db, id) => { const b = db.batch(); b.update(db.doc(`tasks/${id}`), { status: "open" }); b.delete(db.doc(`taskCompletions/${id}`)); return b.commit(); };
 const zlUntickLegacy = (db, id) => db.doc(`tasks/${id}`).update({ status: "open", pendingAt: DEL(), pendingBy: DEL(), pendingByEmployeeId: DEL() });
-const zlCreate = (over = {}) => ({ title: "Lamp kapot", description: "", location: "Pad 16", locationId: "pad-16", assigneeId: "emp-staff", assigneeName: "Staff", status: "open", createdAt: iso(), photos: [], createdByRole: "staff", createdByEmployeeId: "emp-staff", createdByName: "Staff", adminReview: "nieuw", ...over });
-await t("zl-vorm", "ZL-taak aanmaken (13 velden, met teller) slaagt", async () => { if (Object.keys(zlCreate()).length !== 13) throw new Error("niet 13 velden"); await assertSucceeds(addTask(S2(), zlCreate())); });
+const zlCreate = (over = {}) => ({ title: "Lamp kapot", description: "", location: "Pad 16", locationId: "pad-16", status: "open", createdAt: iso(), photos: [], createdByRole: "staff", createdByEmployeeId: "emp-staff", createdByName: "Staff", adminReview: "nieuw", ...over });
+await t("zl-vorm", "ZL-taak aanmaken (11 velden zonder assignee, met teller) slaagt", async () => { if (Object.keys(zlCreate()).length !== 11) throw new Error("niet 11 velden"); await assertSucceeds(addTask(S2(), zlCreate())); });
 await t("zl-vorm", "ZL-taak met inactieve locatie faalt", () => assertFails(addTask(S2(), zlCreate({ location: "Oud pad", locationId: "oud-pad" }))));
 await t("zl-vorm", "ZL-taak zonder locationId (oude app) faalt", () => { const d = zlCreate(); delete d.locationId; return assertFails(addTask(S2(), d)); });
 await t("zl-vorm", "ZL-afvinken (deleteField op ontbrekende velden + completion) slaagt", () => assertSucceeds(zlTick(S2(), "t-allen")));
@@ -487,7 +488,9 @@ await t("v2-overig", "admin: locatielijst met staffSelectable opslaan slaagt", (
 await t("v2-overig", "medewerker: Overig-taak afvinken (gedeeld) slaagt", async () => { await seedDoc("tasks/t-ov2", { title: "Overig - Gaatjesborden commercieel maken", description: "", assigneeId: "ALLEN", assigneeName: "Allen", status: "open", createdAt: iso(-1), photos: [], locationId: "overig", location: "Overig" }); await assertSucceeds(zlTick(S2(), "t-ov2")); });
 // Toewijzing bij aanmaken door een medewerker (eigenaar 12:20): zichzelf of "Allen", geen collega.
 await t("v2-assign", "medewerker: taak voor Allen (ALLEN/Allen) slaagt", () => assertSucceeds(addTask(S2(), zlCreate({ assigneeId: "ALLEN", assigneeName: "Allen" }))));
-await t("v2-assign", "medewerker: taak voor zichzelf slaagt nog", () => assertSucceeds(addTask(S2(), zlCreate())));
+await t("v2-assign", "v4.1: medewerker: taak voor zichzelf toewijzen faalt", () => assertFails(addTask(S2(), zlCreate({ assigneeId: "emp-staff", assigneeName: "Staff" }))));
+await t("v2-assign", "v4.1: medewerker: taak zonder assignee-velden slaagt", () => assertSucceeds(addTask(S2(), zlCreate())));
+await t("v2-assign", "v4.1: medewerker: alleen assigneeId ALLEN zonder naam faalt", () => assertFails(addTask(S2(), zlCreate({ assigneeId: "ALLEN" }))));
 await t("v2-assign", "medewerker: taak toewijzen aan collega faalt", () => assertFails(addTask(S2(), zlCreate({ assigneeId: "emp-mwb", assigneeName: "Medewerker B" }))));
 await t("v2-assign", "medewerker: ALLEN met andere naam faalt", () => assertFails(addTask(S2(), zlCreate({ assigneeId: "ALLEN", assigneeName: "Staff" }))));
 await t("v2-assign", "medewerker: Allen-naam met eigen id faalt", () => assertFails(addTask(S2(), zlCreate({ assigneeName: "Allen" }))));
@@ -536,7 +539,7 @@ await t("rv-fix", "admin: noodknop zet afvinker terug op taak en wist taskComple
 });
 
 // --- Reader en admin ---
-await t("reader", "reader: tasks en employees lezen slaagt", async () => { const db = env.authenticatedContext(READER).firestore(); await assertSucceeds(db.collection("tasks").get()); await assertSucceeds(db.collection("employees").get()); });
+await t("reader", "v4.1 punt 7: reader: tasks lezen slaagt, employees (lijst en doc) faalt", async () => { const db = env.authenticatedContext(READER).firestore(); await assertSucceeds(db.collection("tasks").get()); await assertFails(db.collection("employees").get()); await assertFails(db.doc("employees/emp-staff").get()); });
 await t("reader", "reader: geen startCodes/nameIndex/schrijven", async () => { const db = env.authenticatedContext(READER).firestore(); await assertFails(db.collection("startCodes").get()); await assertFails(db.collection("nameIndex").get()); await assertFails(db.doc("tasks/t1").update({ title: "x" })); });
 await t("admin", "admin: startcode-uitgifte-batch slaagt", async () => {
   const db = env.authenticatedContext(ADMIN).firestore();
@@ -576,7 +579,7 @@ const mwbClaim = { claimedBy: { employeeId: "emp-mwb", name: "Medewerker B" }, c
 await t("v3a-claim", "medewerker: niet-toegewezen taak oppakken slaagt", () => assertSucceeds(S().doc("tasks/t1").update(myClaim())));
 await t("v3a-claim", "medewerker: taak voor Allen oppakken slaagt", () => assertSucceeds(S().doc("tasks/t-allen").update(myClaim())));
 await t("v3a-claim", "medewerker: eigen taak oppakken slaagt", () => assertSucceeds(S().doc("tasks/t-own").update(myClaim())));
-await t("v3a-claim", "medewerker: taak van collega oppakken faalt", () => assertFails(S().doc("tasks/t-mwa").update(myClaim())));
+await t("v3a-claim", "v4.1: taak die (oud) aan een collega is toegewezen oppakken slaagt", () => assertSucceeds(S().doc("tasks/t-mwa").update(myClaim())));
 await t("v3a-claim", "medewerker: claim op naam van collega faalt", () => assertFails(S().doc("tasks/t1").update({ claimedBy: { employeeId: "emp-mwb", name: "Medewerker B" }, claimedAt: ST() })));
 await t("v3a-claim", "medewerker: claim met andere naam faalt", () => assertFails(S().doc("tasks/t1").update({ claimedBy: { employeeId: "emp-staff", name: "Iemand" }, claimedAt: ST() })));
 await t("v3a-claim", "medewerker: claim met eigen klok faalt", () => assertFails(S().doc("tasks/t1").update({ ...myClaim(), claimedAt: TS.now() })));
@@ -788,10 +791,10 @@ await t("v4-plan", "admin: locations zonder plans blijft werken", () => assertSu
 // B1 + V7: claim na herverdelen
 await t("v4-claim", "admin: herverdelen met claim wissen slaagt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B", ...mwbClaim }); await assertSucceeds(A().doc("tasks/t-cl").update({ assigneeId: "emp-staff", assigneeName: "Staff", claimedBy: DEL(), claimedAt: DEL() })); });
 await t("v4-claim", "na herverdelen (claim gewist): nieuwe persoon pakt op", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-staff", assigneeName: "Staff" }); await assertSucceeds(S().doc("tasks/t-cl").update(myClaim())); });
-await t("v4-claim", "oude claim van ander, ik ben toegewezen: oppakken slaagt (V7)", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-staff", assigneeName: "Staff", ...mwbClaim }); await assertSucceeds(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "v4.1: oude claim van ander, ik ben (oud) toegewezen: overnemen faalt (geen V7-uitzondering meer)", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-staff", assigneeName: "Staff", ...mwbClaim }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
 await t("v4-claim", "claim van ander op Allen-taak overnemen faalt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "ALLEN", assigneeName: "Allen", ...mwbClaim }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
 await t("v4-claim", "claim van de toegewezen persoon zelf overnemen faalt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B", ...mwbClaim }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
-await t("v4-claim", "oude claimhouder (niet meer toegewezen) kan niet opnieuw claimen", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B" }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "v4.1: vrije taak met oude toewijzing aan collega oppakken slaagt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B" }); await assertSucceeds(S().doc("tasks/t-cl").update(myClaim())); });
 
 // Inloggen (V10): standaard dicht; alleen in het login-A-bestand open.
 const lookupId = "a".repeat(64);
@@ -886,6 +889,142 @@ await t("v4-lgf", "admin: lastGeneratedFor vrij zetten (ook ver in het verleden)
 });
 await t("v4-lgf", "ongeldige staff: lastGeneratedFor faalt", async () => {
   await assertFails(staffCtx("u-inact").doc("recurring/rec1").update({ lastGeneratedFor: ymd() }));
+});
+
+// ---------- V4.1 (admin v35 / ZL v25) – zie zla-v4-1-data-afspraak.md ----------
+// Punt 2: toewijzen weg
+await t("v41-toewijzen", "staff: herhaal-instantie zonder assignee-velden bij sjabloon zonder toewijzing slaagt", async () => {
+  await seedDoc("recurring/rec-na", { title: "Zonder", description: "", photos: [], paused: false });
+  const d = instance(ymd(), { title: "Zonder", recurringId: "rec-na" }); delete d.assigneeId; delete d.assigneeName;
+  await assertSucceeds(S().doc(`tasks/rec-na_${ymd()}`).set(d));
+});
+await t("v41-toewijzen", "staff: instantie met lege assignee-velden (shared.js nu) bij sjabloon zonder toewijzing slaagt", async () => {
+  await seedDoc("recurring/rec-na", { title: "Zonder", description: "", photos: [], paused: false });
+  await assertSucceeds(S().doc(`tasks/rec-na_${ymd()}`).set(instance(ymd(), { title: "Zonder", recurringId: "rec-na" })));
+});
+await t("v41-toewijzen", "staff: instantie zonder toewijzing bij sjabloon met oude toewijzing slaagt (vóór migratie)", async () => {
+  await seedDoc("recurring/rec-oud", { title: "Oud", description: "", photos: [], paused: false, assigneeId: "emp-mwa", assigneeName: "Medewerker A" });
+  const d = instance(ymd(), { title: "Oud", recurringId: "rec-oud" }); delete d.assigneeId; delete d.assigneeName;
+  await assertSucceeds(S().doc(`tasks/rec-oud_${ymd()}`).set(d));
+});
+await t("v41-toewijzen", "staff: instantie die de oude toewijzing van het sjabloon kopieert faalt", async () => {
+  await seedDoc("recurring/rec-oud", { title: "Oud", description: "", photos: [], paused: false, assigneeId: "emp-mwa", assigneeName: "Medewerker A" });
+  await assertFails(S().doc(`tasks/rec-oud_${ymd()}`).set(instance(ymd(), { title: "Oud", recurringId: "rec-oud", assigneeId: "emp-mwa", assigneeName: "Medewerker A" })));
+});
+await t("v41-toewijzen", "staff: instantie met toewijzing bij sjabloon zonder toewijzing faalt", async () => {
+  await seedDoc("recurring/rec-na", { title: "Zonder", description: "", photos: [], paused: false });
+  await assertFails(S().doc(`tasks/rec-na_${ymd()}`).set(instance(ymd(), { title: "Zonder", recurringId: "rec-na", assigneeId: "emp-staff", assigneeName: "Staff" })));
+});
+await t("v41-toewijzen", "staff: instantie met assigneeId geen string faalt", async () => {
+  await assertFails(S().doc(`tasks/rec1_${ymd()}`).set(instance(ymd(), { assigneeId: 5 })));
+});
+await t("v41-toewijzen", "staff: taak met (oude) toewijzing aan collega terugzetten na eigen afvinken slaagt", async () => {
+  await assertSucceeds(tickB(S(), "t-mwa"));
+  await assertSucceeds(untickB(S(), "t-mwa"));
+});
+await t("v41-toewijzen", "staff: afvinking van collega terugzetten faalt nog steeds", () => assertFails(untickB(S(), "t-pending-new")));
+await t("v41-toewijzen", "staff: assignee-velden op bestaande taak wijzigen faalt", () => assertFails(S().doc("tasks/t-mwa").update({ assigneeId: "emp-staff", assigneeName: "Staff" })));
+await t("v41-toewijzen", "admin: assignee-velden verwijderen (migratie) slaagt", async () => {
+  await assertSucceeds(A().doc("tasks/t-mwa").update({ assigneeId: DEL(), assigneeName: DEL() }));
+  await assertSucceeds(A().doc("recurring/rec1").update({ assigneeId: DEL(), assigneeName: DEL() }));
+});
+await t("v41-toewijzen", "staff: claim op vrije taak zonder assignee-velden slaagt", async () => {
+  await seedDoc("tasks/t-vrij", { title: "Vrij", description: "", status: "open", createdAt: iso(-1), photos: [] });
+  await assertSucceeds(S().doc("tasks/t-vrij").update(myClaim()));
+});
+await t("v41-toewijzen", "staff: claim van collega overnemen faalt", async () => {
+  await seedDoc("tasks/t-vrij", { title: "Vrij", description: "", status: "open", createdAt: iso(-1), photos: [], claimedBy: { employeeId: "emp-mwb", name: "Medewerker B" }, claimedAt: TS.now() });
+  await assertFails(S().doc("tasks/t-vrij").update(myClaim()));
+});
+
+// Punt 3: onderhoudstimer (endsAt)
+const inMin = (m) => TS.fromMillis(Date.now() + m * 60000);
+await t("v41-onderhoud", "admin: onderhoud aan met endsAt over 30 min slaagt", () => assertSucceeds(A().doc("settings/maintenance").set(maint({ endsAt: inMin(30) }))));
+await t("v41-onderhoud", "admin: endsAt over 6 dagen slaagt", () => assertSucceeds(A().doc("settings/maintenance").set(maint({ endsAt: inMin(6 * 24 * 60) }))));
+await t("v41-onderhoud", "admin: endsAt over 8 dagen faalt", () => assertFails(A().doc("settings/maintenance").set(maint({ endsAt: inMin(8 * 24 * 60) }))));
+await t("v41-onderhoud", "admin: endsAt in het verleden faalt", () => assertFails(A().doc("settings/maintenance").set(maint({ endsAt: inMin(-1) }))));
+await t("v41-onderhoud", "admin: endsAt als tekst faalt", () => assertFails(A().doc("settings/maintenance").set(maint({ endsAt: new Date(Date.now() + 600000).toISOString() }))));
+await t("v41-onderhoud", "admin: endsAt null slaagt", () => assertSucceeds(A().doc("settings/maintenance").set(maint({ endsAt: null }))));
+await t("v41-onderhoud", "admin: verlengen (update endsAt) slaagt", async () => {
+  await seedDoc("settings/maintenance", { enabled: true, endsAt: inMin(5), updatedAt: TS.now() });
+  await assertSucceeds(A().doc("settings/maintenance").set(maint({ endsAt: inMin(35) })));
+});
+await t("v41-onderhoud", "admin: uitzetten zonder endsAt slaagt", () => assertSucceeds(A().doc("settings/maintenance").set({ enabled: false, updatedAt: ST() })));
+await t("v41-onderhoud", "staff/anoniem: endsAt zetten faalt", async () => {
+  await assertFails(S().doc("settings/maintenance").set(maint({ endsAt: inMin(30) })));
+  await assertFails(anonCtx().doc("settings/maintenance").set(maint({ endsAt: inMin(30) })));
+});
+await t("v41-onderhoud", "zonder login: doc met endsAt lezen slaagt", async () => {
+  await seedDoc("settings/maintenance", { enabled: true, endsAt: inMin(5), updatedAt: TS.now() });
+  await assertSucceeds(UN().doc("settings/maintenance").get());
+});
+
+// Punt 7: medewerkerslijst
+await t("v41-employees", "staff: eigen employees-doc lezen slaagt", () => assertSucceeds(S().doc("employees/emp-staff").get()));
+await t("v41-employees", "staff: employees van collega lezen faalt", () => assertFails(S().doc("employees/emp-mwa").get()));
+await t("v41-employees", "staff: employees lijst (ook met where op eigen id) faalt", async () => {
+  await assertFails(S().collection("employees").get());
+  await assertFails(S().collection("employees").where("name", "==", "Staff").get());
+});
+await t("v41-employees", "inactieve staff: eigen doc lezen slaagt (uitloggen)", () => assertSucceeds(staffCtx("u-inact").doc("employees/emp-inact").get()));
+await t("v41-employees", "anoniem: employees lezen faalt", async () => { await assertFails(anonCtx().doc("employees/emp-staff").get()); await assertFails(anonCtx().collection("employees").get()); });
+await t("v41-employees", "reader: employees schrijven faalt", () => assertFails(RD().doc("employees/emp-staff").update({ name: "x" })));
+await t("v41-employees", "admin: employees lijst en doc lezen slaagt", async () => { await assertSucceeds(A().collection("employees").get()); await assertSucceeds(A().doc("employees/emp-mwa").get()); });
+
+// Punt 6: anonimiseren na 90 dagen (admin-schrijfacties)
+await t("v41-anon", "admin: afvinking anonimiseren (naam Anoniem, employeeId weg) slaagt", async () => {
+  await assertSucceeds(A().doc("taskCompletions/t-pending-new").update({ name: "Anoniem", employeeId: DEL(), anonymizedAt: ST() }));
+});
+await t("v41-anon", "staff: geanonimiseerde afvinking terugzetten faalt", async () => {
+  await seedDoc("taskCompletions/t-pending-new", { name: "Anoniem", at: TS.now(), anonymizedAt: TS.now() });
+  await assertFails(untickB(S(), "t-pending-new"));
+});
+await t("v41-anon", "staff: geanonimiseerde afvinking lezen faalt", async () => {
+  await seedDoc("taskCompletions/t-anon", { name: "Anoniem", at: TS.now() });
+  await assertFails(S().doc("taskCompletions/t-anon").get());
+});
+await t("v41-anon", "staff: eigen afvinkingen via where employeeId blijft slagen", async () => {
+  await seedDoc("taskCompletions/t-anon", { name: "Anoniem", at: TS.now() });
+  await seedDoc("taskCompletions/t-eigen", { employeeId: "emp-staff", name: "Staff", at: TS.now() });
+  await assertSucceeds(S().collection("taskCompletions").where("employeeId", "==", "emp-staff").get());
+});
+await t("v41-anon", "admin: melding anonimiseren + resolvedAt slaagt", async () => {
+  await seedDoc("reports/r-oud", { ...report(), createdAt: TS.now(), status: "opgelost" });
+  await assertSucceeds(A().doc("reports/r-oud").update({ status: "opgelost", resolvedAt: ST() }));
+  await assertSucceeds(A().doc("reports/r-oud").update({ employeeName: "Anoniem", employeeId: DEL(), device: DEL(), anonymizedAt: ST() }));
+});
+await t("v41-anon", "reader/staff: melding anonimiseren faalt", async () => {
+  await seedDoc("reports/r-oud", { ...report(), createdAt: TS.now(), status: "opgelost" });
+  await assertFails(RD().doc("reports/r-oud").update({ employeeName: "Anoniem" }));
+  await assertFails(S().doc("reports/r-oud").update({ employeeName: "Anoniem" }));
+});
+await t("v41-anon", "admin: sluitcheck anonimiseren met updatedAt slaagt", async () => {
+  const id = `${amsDay(-100)}_pad-16`;
+  await seedDoc(`closingChecks/${id}`, { date: amsDay(-100), scopeId: "pad-16", items: { a: { by: "emp-staff", at: TS.now() } }, updatedAt: TS.now() });
+  await assertSucceeds(A().doc(`closingChecks/${id}`).update({ "items.a.by": "anoniem", updatedAt: ST() }));
+});
+await t("v41-anon", "admin: sluitcheck anonimiseren zonder updatedAt faalt (daarom altijd updatedAt mee)", async () => {
+  const id = `${amsDay(-100)}_pad-16`;
+  await seedDoc(`closingChecks/${id}`, { date: amsDay(-100), scopeId: "pad-16", items: { a: { by: "emp-staff", at: TS.now() } }, updatedAt: TS.now() });
+  await assertFails(A().doc(`closingChecks/${id}`).update({ "items.a.by": "anoniem" }));
+});
+await t("v41-anon", "admin: oude pendingBy op taak anonimiseren slaagt", async () => {
+  await assertSucceeds(A().doc("tasks/t-pending-mwb").update({ pendingBy: "Anoniem", pendingByEmployeeId: DEL() }));
+});
+
+// Punt 4: locatie verwijderen (locatielijst zonder item + plattegrond weg, in één batch)
+await t("v41-locatie", "admin: locatie verwijderen + floorPlan wissen in één batch slaagt", async () => {
+  await seedDoc("floorPlans/bkc", { locationId: "bkc", image: "data:image/png;base64,AAAA", updatedAt: TS.now() });
+  const db = A(); const b = db.batch();
+  b.set(db.doc("settings/locations"), { items: [{ id: "pad-16", label: "Pad 16", order: 1, active: true }, { id: "oud-pad", label: "Oud pad", order: 2, active: false }, { id: "overig", label: "Overig", order: 3, active: true, staffSelectable: false }], labels: { "pad-16": "Pad 16" }, departments: { "pad-16": "sanitair" }, plans: {}, updatedAt: ST() });
+  b.delete(db.doc("floorPlans/bkc"));
+  await assertSucceeds(b.commit());
+});
+await t("v41-locatie", "admin: lege locatielijst faalt (laatste locatie blijft)", () => assertFails(A().doc("settings/locations").set({ items: [], labels: {}, updatedAt: ST() })));
+await t("v41-locatie", "staff: floorPlan of locatie verwijderen faalt", async () => {
+  await seedDoc("floorPlans/bkc", { locationId: "bkc", image: "data:image/png;base64,AAAA", updatedAt: TS.now() });
+  await assertFails(S().doc("floorPlans/bkc").delete());
+  await assertFails(S().doc("settings/locations").delete());
 });
 
 await env.cleanup();

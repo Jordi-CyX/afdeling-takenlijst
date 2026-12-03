@@ -343,8 +343,6 @@ export function serializeTask(task) {
   const payload = {
     title: task.title || "",
     description: task.description || "",
-    assigneeId: task.assigneeId || "",
-    assigneeName: task.assigneeName || "",
     status: task.status || "open",
     createdAt: task.createdAt || new Date().toISOString(),
     pendingAt: task.pendingAt || null,
@@ -374,8 +372,6 @@ export function serializeTemplate(template) {
   return {
     title: template.title || "",
     description: template.description || "",
-    assigneeId: template.assigneeId || "",
-    assigneeName: template.assigneeName || "",
     photos: Array.isArray(template.photos) ? template.photos : [],
     location: template.location || "",
     recurrence: template.recurrence || { type: "daily", startDate: amsterdamDateKey() },
@@ -524,8 +520,6 @@ export async function generateDueInstances(templates, tasks) {
     const payload = serializeTask({
       title: template.title,
       description: template.description,
-      assigneeId: template.assigneeId || "",
-      assigneeName: template.assigneeName || "",
       photos: template.photos || [],
       location: template.location || "",
       locationId: template.locationId || "",

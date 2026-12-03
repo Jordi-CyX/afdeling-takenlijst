@@ -18,16 +18,17 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, localDateKey, amsterdamDateKey, formatDate, formatDateTime } from "../shared.js";
-import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=34";
-import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=34";
+import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=35";
+import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=35";
 import {
   DEFAULT_VARIANT_ID, VARIANT_NAME_MAX, RANBY_MAX, CUSTOM_TASK_TEXT_MAX,
   variantIdOf, normalizeVariant, mergeVariants, previousSameVariant, compareRows, cleanCustomTask, customTaskTitle
-} from "./v3a-logic.js?v=34";
-import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=34";
-import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=34";
-import { applyFolds } from "./v3c.js?v=34";
-import { compareDelta, deltaText } from "./v4-logic.js?v=34";
+} from "./v3a-logic.js?v=35";
+import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=35";
+import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=35";
+import { applyFolds } from "./v3c.js?v=35";
+import { compareDelta, deltaText } from "./v4-logic.js?v=35";
+import { canOfferDelete, locationReferences, locationsWithout, sanitizeBackupDoc } from "./v41-logic.js?v=35";
 
 let ctx = null;
 let locationsDoc = null; // { items } of null (nog niet aangemaakt)
@@ -40,7 +41,7 @@ let variantsReady = false;
 let editVariantId = localStorage.getItem("zeiklijst-admin-edit-variant") || "";
 let startVariantId = localStorage.getItem("zeiklijst-admin-start-variant") || "";
 let historyVariant = null; // null = automatisch (variant van de laatste audit), "all" = alle
-let ctDraft = null; // open formulier "Zelf aanmaken": { si, qi, text, assigneeId, urgent, dueDate, focus }
+let ctDraft = null; // open formulier "Zelf aanmaken": { si, qi, text, urgent, dueDate, focus }
 let deletingAudit = false;
 const RANBY_KEY = "zeiklijst-admin-audit-ranby";
 let audits = []; // laatste N (alle statussen)
@@ -211,7 +212,7 @@ function uniqueId(base, taken, max = 30) {
   return id;
 }
 
-async function saveLocations(items) {
+async function saveLocations(items, { plans: plansOverride, alsoDelete = [] } = {}) {
   const base = items.map((it, i) => ({ id: it.id, label: it.label, order: i + 1, active: it.active !== false, staffSelectable: it.staffSelectable !== false, department: normalizeDepartment(it.department) }));
   // V3B: items[].department en de map departments gelijk houden. Zonder afdelingen (en zonder eerdere map)
   // blijft het doc precies zoals in v28 (geen departments-veld).
@@ -223,8 +224,59 @@ async function saveLocations(items) {
   for (const it of sorted) if (it.active && it.staffSelectable) labels[it.id] = it.label;
   const data = { items: sorted, labels, updatedAt: serverTimestamp() };
   if (withMap) data.departments = departments;
-  if (locationsDoc && locationsDoc.plans) data.plans = locationsDoc.plans;
-  return ctx.safeWrite(() => setDoc(doc(db, "settings", "locations"), data));
+  if (plansOverride !== undefined) { if (plansOverride) data.plans = plansOverride; }
+  else if (locationsDoc && locationsDoc.plans) data.plans = locationsDoc.plans;
+  if (!alsoDelete.length) return ctx.safeWrite(() => setDoc(doc(db, "settings", "locations"), data));
+  // V4.1 punt 4: locatielijst en plattegrond in één batch.
+  return ctx.safeWrite(async () => {
+    const b = writeBatch(db);
+    b.set(doc(db, "settings", "locations"), data);
+    for (const ref of alsoDelete) b.delete(ref);
+    await b.commit();
+  });
+}
+
+// ---------- V4.1 punt 4: ongebruikte locatie verwijderen ----------
+async function readRefs(id) {
+  const docs = async (q) => (await getDocs(q)).docs.map((d) => ({ id: d.id, data: d.data() }));
+  const [t1, t2, rec, aud, vars, cfg, cl, cc] = await Promise.all([
+    docs(query(collection(db, "tasks"), where("locationId", "==", id))),
+    docs(query(collection(db, "tasks"), where("source.locationId", "==", id))),
+    docs(query(collection(db, "recurring"), where("locationId", "==", id))),
+    docs(collection(db, "audits")),
+    docs(collection(db, "auditVariants")),
+    getDoc(doc(db, "auditConfig", "current")).then((d) => (d.exists() ? [{ id: d.id, data: d.data() }] : [])),
+    getDoc(doc(db, "closingChecklists", id)).then((d) => (d.exists() ? [{ id: d.id, data: d.data() }] : [])),
+    docs(query(collection(db, "closingChecks"), where("scopeId", "==", id)))
+  ]);
+  const seen = new Set();
+  const tasks = [...t1, ...t2].filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
+  return { tasks, recurring: rec, audits: aud, variants: vars, configs: cfg, checklists: cl, closingChecks: cc };
+}
+
+async function deleteLocation(id) {
+  const items = allLocations().map((l) => ({ ...l }));
+  const it = items.find((l) => l.id === id);
+  if (!it) return;
+  const offer = canOfferDelete(items, id);
+  if (!offer.ok) { ctx.showToast(offer.reason); return; }
+  let refs;
+  try {
+    refs = locationReferences(id, await readRefs(id));
+  } catch {
+    ctx.showToast("Controleren of de locatie nog gebruikt wordt is mislukt. Er is niets verwijderd.");
+    return;
+  }
+  if (refs.length) {
+    await ctx.showDialog({ title: "Kan niet verwijderen", message: `"${it.label}" wordt nog gebruikt: ${refs.join(", ")}. Deactiveer de locatie, of haal die verwijzingen eerst weg.`, confirmText: "Begrepen", cancelText: "Sluiten" });
+    return;
+  }
+  const ok = await ctx.confirmAction(`"${it.label}" definitief verwijderen? Er verwijst niets meer naar. De afdeling en een eventuele plattegrond van dit pad worden ook gewist.`, { title: "Locatie verwijderen", confirmText: "Verwijderen", danger: true });
+  if (!ok) return;
+  const { items: rest, plans } = locationsWithout(items, locationsDoc && locationsDoc.plans, id);
+  if (!rest.length) return;
+  const done = await saveLocations(rest, { plans, alsoDelete: [doc(db, "floorPlans", id)] });
+  if (done) ctx.showToast(`"${it.label}" verwijderd.`, "ok");
 }
 
 export function locationDepartment(id) {
@@ -367,11 +419,11 @@ export async function exportRawBackup() {
       try {
         const snap = await getDocs(collection(db, name));
         // V4: de afdelingscodes (settings/loginAccess) horen niet in een downloadbestand.
-        out.collections[name] = snap.docs.filter((d) => !(name === "settings" && d.id === "loginAccess")).map((d) => {
-          const data = toPlain(d.data());
-          if (name === "staffAccounts") delete data.startCode; // geen (gebruikte) codes in de back-up
-          return { id: d.id, data };
-        });
+        // V4.1 punt 5: sanitizeBackupDoc laat staffAccounts.startCode en settings/loginAccess weg (getest in v41-logic).
+        out.collections[name] = snap.docs
+          .map((d) => ({ id: d.id, data: sanitizeBackupDoc(name, d.id, d.data()) }))
+          .filter((x) => x.data !== null)
+          .map((x) => ({ id: x.id, data: toPlain(x.data) }));
       } catch {
         out.collections[name] = { error: "niet leesbaar (regels nog niet gepubliceerd?)" };
       }
@@ -547,8 +599,6 @@ function taskPayload(t) {
   return {
     title: t.title,
     description: lines.join("\n").slice(0, 2000),
-    assigneeId: t.custom ? t.custom.assigneeId : "ALLEN",
-    assigneeName: t.custom ? t.custom.assigneeName : "Allen",
     status: "open",
     createdAt: new Date().toISOString(),
     pendingAt: null,
@@ -1017,10 +1067,10 @@ function questionCard(q, qi, s) {
 }
 
 function customTaskMeta(c) {
-  const bits = [c.assigneeName || "Allen"];
+  const bits = [];
   if (c.urgent) bits.push("spoed");
   if (c.dueDate) bits.push(`streefdatum ${formatDate(c.dueDate)}`);
-  return bits.join(" · ");
+  return bits.join(" · ") || "voor iedereen";
 }
 
 // Punt 7 / ideeëndoc: eigen taken bij een afwijking (geen foto). Meerdere taken per vraag mogelijk.
@@ -1030,8 +1080,7 @@ function customTasksBlock(q, qi, s) {
   const label = s.label || sectionLabel(s.locationId);
   const si = draft.sections.indexOf(s);
   const open = !list.length || (ctDraft && ctDraft.si === si && ctDraft.qi === qi);
-  const d = open && ctDraft && ctDraft.si === si && ctDraft.qi === qi ? ctDraft : { text: "", assigneeId: "ALLEN", urgent: false, dueDate: "" };
-  const emps = (ctx.getEmployees ? ctx.getEmployees() : []);
+  const d = open && ctDraft && ctDraft.si === si && ctDraft.qi === qi ? ctDraft : { text: "", urgent: false, dueDate: "" };
   return dom`
     <div class="audit-follow audit-custom">
       ${list.length ? dom`<ul class="audit-task-preview">${list.map((c) => dom`<li>
@@ -1040,12 +1089,6 @@ function customTasksBlock(q, qi, s) {
       </li>`)}</ul>` : dom`<p class="pin-meta">Nog geen eigen taak. Voeg er minstens één toe (of kies Standaard taak).</p>`}
       ${open ? dom`<div class="audit-ct-form" data-ct-form>
         <label>Omschrijving <textarea rows="2" maxlength="${CUSTOM_TASK_TEXT_MAX}" data-ct-text data-initial="${d.text || ""}"></textarea></label>
-        <label>Persoon
-          <select data-ct-emp>
-            <option value="ALLEN" data-selected="${flag(!d.assigneeId || d.assigneeId === "ALLEN")}">Allen</option>
-            ${emps.map((e) => dom`<option value="${e.id}" data-selected="${flag(d.assigneeId === e.id)}">${e.name}</option>`)}
-          </select>
-        </label>
         <label class="check-row"><input type="checkbox" data-ct-urgent data-checked="${flag(d.urgent)}"> Spoed</label>
         <label>Streefdatum (optioneel) <input type="date" data-ct-due value="${d.dueDate || ""}"></label>
         <p class="form-error hidden" data-ct-error></p>
@@ -1064,7 +1107,6 @@ function bindCustomTasks(card, q, qi) {
   const read = () => ({
     si, qi,
     text: form.querySelector("[data-ct-text]").value,
-    assigneeId: form.querySelector("[data-ct-emp]").value,
     urgent: form.querySelector("[data-ct-urgent]").checked,
     dueDate: form.querySelector("[data-ct-due]").value
   });
@@ -1086,7 +1128,7 @@ function bindCustomTasks(card, q, qi) {
         while (taken.has(String(n))) n += 1;
         res.task.id = String(n);
         q.customTasks = [...(q.customTasks || []), res.task];
-        ctDraft = btn.dataset.ctAdd === "new" ? { si, qi, text: "", assigneeId: "ALLEN", urgent: false, dueDate: "", focus: true } : null;
+        ctDraft = btn.dataset.ctAdd === "new" ? { si, qi, text: "", urgent: false, dueDate: "", focus: true } : null;
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         scheduleSave(true);
         renderAudit();
@@ -1098,7 +1140,7 @@ function bindCustomTasks(card, q, qi) {
   }
   const openBtn = card.querySelector("[data-ct-open]");
   if (openBtn) openBtn.onclick = () => {
-    ctDraft = { si, qi, text: "", assigneeId: "ALLEN", urgent: false, dueDate: "", focus: true };
+    ctDraft = { si, qi, text: "", urgent: false, dueDate: "", focus: true };
     renderAudit();
   };
   card.querySelectorAll("[data-ct-del]").forEach((btn) => {
@@ -1525,7 +1567,7 @@ export function renderPrintView(id) {
             <tbody>${(s.questions || []).map((q) => dom`<tr class="${questionGood(q) ? "ok" : "dev"}"><td>${questionGood(q) ? "✓ " : "✗ "}${describeAnswer(q)}</td><td>${q.note || ""}</td></tr>`)}</tbody>
           </table>
           <h3>Taken</h3>
-          ${st.length ? dom`<table class="print-table"><thead><tr><th>Taak</th><th>Voor</th><th>Status nu</th></tr></thead><tbody>${st.map((x) => dom`<tr><td>${x.urgent ? "SPOED · " : ""}${x.title}</td><td>${x.assigneeName || "Allen"}</td><td>${statusText(x)}</td></tr>`)}</tbody></table>` : dom`<p>Geen taken.</p>`}
+          ${st.length ? dom`<table class="print-table"><thead><tr><th>Taak</th><th>Status nu</th></tr></thead><tbody>${st.map((x) => dom`<tr><td>${x.urgent ? "SPOED · " : ""}${x.title}</td><td>${statusText(x)}</td></tr>`)}</tbody></table>` : dom`<p>Geen taken.</p>`}
         </section>`;
       })}
       ${cmp ? dom`<section class="print-page">
@@ -1580,7 +1622,7 @@ function renderLocationsPage() {
   keepScroll(root, () => root.replaceChildren(dom`
     <div class="emp-dash-card">
       <h3>Locatielijst</h3>
-      <p class="pin-meta">Medewerkers kiezen bij een nieuwe taak alleen uit de actieve locaties. Een locatie wordt nooit verwijderd, alleen gedeactiveerd (oude taken houden hun naam).</p>
+      <p class="pin-meta">Medewerkers kiezen bij een nieuwe taak alleen uit de actieve locaties. Deactiveren houdt oude taken bij hun naam. Verwijderen kan alleen als niets meer naar de locatie verwijst (niet voor Overig en niet voor de laatste locatie).</p>
       ${renderLocationsAdmin()}
     </div>
     <div class="emp-dash-card">
@@ -1625,7 +1667,7 @@ function renderLocationsAdmin() {
   const plan = FEATURES.departments ? planDepartments(items) : null;
   return dom`
     ${plan ? dom`<div class="loc-dept-bar">
-      <p class="pin-meta">Afdeling per pad bepaalt wat medewerkers met een afdeling in de app zien. Een pad zonder afdeling of met "Beide" ziet iedereen; persoonlijk toegewezen taken altijd.</p>
+      <p class="pin-meta">Afdeling per pad bepaalt wat medewerkers met een afdeling in de app zien. Een pad zonder afdeling of met "Beide" ziet iedereen.</p>
       <button type="button" class="secondary" data-loc-dept-seed data-disabled="${flag(!plan.changes.length)}">Afdelingen volgens afspraak invullen${plan.changes.length ? ` (${plan.changes.length})` : " (alles ingevuld)"}</button>
     </div>` : ""}
     <ol class="v2-list">
@@ -1644,6 +1686,7 @@ function renderLocationsAdmin() {
               </select>
             </label>` : ""}
             <button type="button" class="secondary" data-loc-toggle="${i}">${l.active ? "Deactiveren" : "Activeren"}</button>
+            ${canOfferDelete(items, l.id).ok ? dom`<button type="button" class="danger" data-loc-delete="${l.id}">Verwijderen</button>` : ""}
           </span>
         </li>`)}
     </ol>
@@ -2111,6 +2154,7 @@ function bindBeheer(root) {
     if (!ok) return;
     if (await saveLocations(plan.items)) ctx.showToast("Afdelingen per pad ingevuld.", "ok");
   });
+  on("[data-loc-delete]", (el) => deleteLocation(el.dataset.locDelete));
   on("[data-loc-rename]", async (el) => {
     const list = items();
     const it = list[Number(el.dataset.locRename)];
