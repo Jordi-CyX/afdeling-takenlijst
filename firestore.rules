@@ -47,7 +47,9 @@
 // - questionBank/{questionId} = {text 1-200, trigger "ja"|"nee", taskText? <= 120 | followUp? {text, trigger, taskText}
 //   | reasons? (lijst <= 10 sinds v4, B5), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
 //   Alleen een uitbreiding: alle andere regels zijn gelijk aan v3b (a441a4c).
-// V4.0 (03-12-2026, admin v31 / ZL v24) – zie zla-v4-data-afspraak.md. Alleen uitbreidingen t.o.v. v3c (617f990):
+// V4.0 (03-12-2026, admin v32 / ZL v24) – zie zla-v4-data-afspraak.md. Alleen uitbreidingen t.o.v. v3c (617f990):
+// - Punt 14: taskGone/{taskId} = {updatedAt}: marker na goedkeuren (geen namen). Admin schrijft; staff en reader mogen get
+//   (generateDueInstances slaat die periode dan over). Aanmaken van tasks/{taskId} faalt als de marker bestaat.
 // - B5: questionBank valideert reasons[] per item ({id <= 40, label 1-60, taskText 1-120}), followUp.text 1-200 en precies
 //   één soort (taskText | followUp | reasons).
 // - closingChecklists/{scopeId} (sluitchecklist per pad of afdeling): admin schrijft; medewerkers en reader lezen.
@@ -424,11 +426,17 @@ service cloud.firestore {
         );
     }
 
+    function isNotGone(taskId) {
+      return !exists(/databases/$(database)/documents/taskGone/$(taskId));
+    }
+
     match /tasks/{taskId} {
       allow read: if isAdmin() || isValidStaff() || isReader();
-      allow create: if (isAdmin() && hasValidAdminTaskFields())
+      allow create: if isNotGone(taskId) && (
+        (isAdmin() && hasValidAdminTaskFields())
         || (isValidStaff() && isValidRecurringInstance(taskId))
-        || (isValidStaff() && isValidStaffTaskCreate() && counterBumpedFor("task", taskId));
+        || (isValidStaff() && isValidStaffTaskCreate() && counterBumpedFor("task", taskId))
+      );
       allow update: if (isAdmin() && hasValidAdminTaskFields())
         || (isValidStaff() && isStatusToggle(taskId))
         || (isValidStaff() && isClaimToggle());
@@ -642,6 +650,22 @@ service cloud.firestore {
     match /taskMeta/{taskId} {
       allow read: if isAdmin() || isReader();
       allow create, update, delete: if isAdmin();
+    }
+
+    // V4 punt 14: marker na goedkeuren. Geen namen, geen wie-het-deed. Voorkomt dat dezelfde
+    // herhaal-instantie (id = sjabloon_datum) opnieuw wordt aangemaakt, en dat restore een
+    // goedgekeurde taak ongemerkt terugzet.
+    function isValidTaskGone(id) {
+      return id.matches("^[A-Za-z0-9._-]{1,120}$")
+        && request.resource.data.keys().hasOnly(["updatedAt"])
+        && request.resource.data.keys().hasAll(["updatedAt"])
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /taskGone/{id} {
+      allow get: if isAdmin() || isValidStaff() || isReader();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidTaskGone(id);
     }
 
     // L3: medewerkers lezen alleen hun eigen medewerker-doc (ook als inactief), met een geldig

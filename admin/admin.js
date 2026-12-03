@@ -60,14 +60,14 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=31";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=31";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=31";
-import { initV3c } from "./v3c.js?v=31";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=31";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME } from "./v4-logic.js?v=31";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=31";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=31";
+} from "./v2.js?v=32";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=32";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=32";
+import { initV3c } from "./v3c.js?v=32";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=32";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible } from "./v4-logic.js?v=32";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=32";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=32";
 
 let isAdmin = false;
 let tasks = [];
@@ -2147,7 +2147,11 @@ function renderControle() {
       </div>
     </div>`;
   const groups = [["Vandaag afgevinkt", pending.filter(isToday)], ["Eerder afgevinkt", pending.filter((t) => !isToday(t))]].filter(([, l]) => l.length);
-  list.replaceChildren(...groups.flatMap(([label, l]) => [dom`<h3 data-fold-label="${label}">${label} (${l.length})</h3>`, ...l.map(item)]));
+  const bar = dom`<div class="controle-bulk form-actions">
+    <button type="button" class="success" data-approve-all>Alle ${pending.length} goedkeuren</button>
+  </div>`;
+  list.replaceChildren(bar, ...groups.flatMap(([label, l]) => [dom`<h3 data-fold-label="${label}">${label} (${l.length})</h3>`, ...l.map(item)]));
+  bar.querySelector("[data-approve-all]").onclick = () => approveTasksByIds(pending.map((t) => t.id));
   bindTaskItems(list);
   list.querySelectorAll("[data-approve]").forEach((btn) => {
     btn.onclick = (event) => {
@@ -2380,6 +2384,7 @@ function renderBulkBar() {
         <p class="bulk-count" role="status">${n === 1 ? "1 taak geselecteerd" : `${n} taken geselecteerd`}</p>
         <div class="form-actions">
           <button type="button" class="secondary" data-bulk-all>${n && n === visibleTaskIds.length ? "Niets selecteren" : "Alles selecteren"}</button>
+          <button type="button" class="success" data-bulk-approve data-disabled="${n && !bulkBusy ? "" : "1"}">Goedkeuren</button>
           <button type="button" class="success" data-bulk-finish data-disabled="${n && !bulkBusy ? "" : "1"}">Afronden</button>
           <button type="button" class="danger" data-bulk-delete data-disabled="${n && !bulkBusy ? "" : "1"}">Verwijderen</button>
         </div>
@@ -2401,6 +2406,7 @@ function renderBulkBar() {
     else bulkSelected = new Set(visibleTaskIds);
     renderTasks();
   });
+  on("[data-bulk-approve]", () => runBulk("approve"));
   on("[data-bulk-finish]", () => runBulk("finish"));
   on("[data-bulk-delete]", () => runBulk("delete"));
   on("[data-bulk-assign]", () => runBulk("assign", assigneeFromSelect(bar.querySelector("[data-bulk-assignee]"))));
@@ -2408,16 +2414,19 @@ function renderBulkBar() {
 
 async function runBulk(action, assignee = null) {
   if (bulkBusy) return;
-  const { ids, skipped } = bulkEligible(tasks, [...bulkSelected], action);
+  const { ids, skipped } = action === "approve" ? approveEligible(tasks, [...bulkSelected]) : bulkEligible(tasks, [...bulkSelected], action);
   if (!ids.length) {
-    showToast(skipped ? "De geselecteerde taken zijn al afgerond." : "Selecteer eerst taken.");
+    showToast(action === "approve" ? (skipped || [...bulkSelected].length ? "Alleen pending taken kunnen worden goedgekeurd." : "Selecteer eerst taken.") : (skipped ? "De geselecteerde taken zijn al afgerond." : "Selecteer eerst taken."));
     return;
   }
-  const extra = skipped ? ` ${skipped} al afgeronde ${skipped === 1 ? "taak wordt" : "taken worden"} overgeslagen.` : "";
-  const ok = await confirmAction(bulkConfirmText(action, ids.length, assignee ? assignee.assigneeName : "") + extra, {
-    title: action === "delete" ? "Taken verwijderen" : action === "finish" ? "Taken afronden" : "Taken toewijzen",
-    confirmText: action === "delete" ? "Verwijderen" : action === "finish" ? "Afronden" : "Toewijzen",
-    danger: action === "delete"
+  const extra = action === "approve"
+    ? (skipped ? ` ${skipped} ${skipped === 1 ? "taak is" : "taken zijn"} niet pending en ${skipped === 1 ? "wordt" : "worden"} overgeslagen.` : "")
+    : (skipped ? ` ${skipped} al afgeronde ${skipped === 1 ? "taak wordt" : "taken worden"} overgeslagen.` : "");
+  const message = action === "approve" ? approveConfirmText(ids.length) + extra : bulkConfirmText(action, ids.length, assignee ? assignee.assigneeName : "") + extra;
+  const ok = await confirmAction(message, {
+    title: action === "approve" ? "Goedkeuren" : action === "delete" ? "Taken verwijderen" : action === "finish" ? "Taken afronden" : "Taken toewijzen",
+    confirmText: action === "approve" ? "Goedkeuren" : action === "delete" ? "Verwijderen" : action === "finish" ? "Afronden" : "Toewijzen",
+    danger: action === "approve" || action === "delete"
   });
   if (!ok) return;
   bulkBusy = true;
@@ -2430,7 +2439,9 @@ async function runBulk(action, assignee = null) {
       for (const id of part) {
         const task = tasks.find((t) => t.id === id);
         if (!task) continue;
-        if (action === "delete") {
+        if (action === "approve") {
+          applyApproveDeletes(batch, id);
+        } else if (action === "delete") {
           batch.delete(doc(db, "tasks", id));
           batch.delete(doc(db, "taskMeta", id));
           addCompletionDelete(batch, id);
@@ -2446,7 +2457,7 @@ async function runBulk(action, assignee = null) {
   });
   bulkBusy = false;
   if (done) {
-    showToast(`${ids.length} ${ids.length === 1 ? "taak" : "taken"} ${action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
+    showToast(`${ids.length} ${ids.length === 1 ? "taak" : "taken"} ${action === "approve" ? "goedgekeurd en verwijderd" : action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
     bulkSelected = new Set();
   }
   renderTasks();
@@ -2922,16 +2933,38 @@ async function markPending(id) {
   });
 }
 
+// V4 punt 14: goedkeuren verwijdert de taak + taskMeta + taskCompletions (foto's zitten in de taak).
+// taskGone/{id} markeert de periode (herhaling) en voorkomt stilzwijgend terugzetten via restore.
+function applyApproveDeletes(batch, id) {
+  batch.delete(doc(db, "tasks", id));
+  batch.delete(doc(db, "taskMeta", id));
+  addCompletionDelete(batch, id);
+  batch.set(doc(db, "taskGone", id), { updatedAt: serverTimestamp() });
+}
+
+async function approveTasksByIds(ids) {
+  const { ids: okIds } = approveEligible(tasks, ids);
+  if (!okIds.length) return false;
+  const confirmed = await confirmAction(approveConfirmText(okIds.length), { title: "Goedkeuren", confirmText: "Goedkeuren", danger: true });
+  if (!confirmed) return false;
+  const done = await safeWrite(async () => {
+    for (const part of chunk(okIds, 100)) {
+      const batch = writeBatch(db);
+      for (const id of part) applyApproveDeletes(batch, id);
+      await batch.commit();
+    }
+  });
+  if (done) {
+    showToast(okIds.length === 1 ? "Taak goedgekeurd en verwijderd." : `${okIds.length} taken goedgekeurd en verwijderd.`, "ok");
+    if (okIds.includes(currentTaskId)) closeModal();
+  }
+  return Boolean(done);
+}
+
 async function approveTask(id) {
   const task = tasks.find((item) => item.id === id);
   if (!task || task.status !== "pending") return;
-  const confirmed = await confirmAction(`Taak “${task.title}” goedkeuren en als afgerond markeren?`, { title: "Goedkeuren", confirmText: "Goedkeuren" });
-  if (!confirmed) return;
-  const ok = await safeWrite(() => updateDoc(doc(db, "tasks", id), {
-    status: "afgerond",
-    completedAt: new Date().toISOString()
-  }));
-  if (ok) closeModal();
+  await approveTasksByIds([id]);
 }
 
 async function rejectTask(id) {

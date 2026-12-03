@@ -18,16 +18,16 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, localDateKey, amsterdamDateKey, formatDate, formatDateTime } from "../shared.js";
-import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=31";
-import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=31";
+import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=32";
+import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=32";
 import {
   DEFAULT_VARIANT_ID, VARIANT_NAME_MAX, RANBY_MAX, CUSTOM_TASK_TEXT_MAX,
   variantIdOf, normalizeVariant, mergeVariants, previousSameVariant, compareRows, cleanCustomTask, customTaskTitle
-} from "./v3a-logic.js?v=31";
-import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=31";
-import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=31";
-import { applyFolds } from "./v3c.js?v=31";
-import { compareDelta, deltaText } from "./v4-logic.js?v=31";
+} from "./v3a-logic.js?v=32";
+import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=32";
+import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=32";
+import { applyFolds } from "./v3c.js?v=32";
+import { compareDelta, deltaText } from "./v4-logic.js?v=32";
 
 let ctx = null;
 let locationsDoc = null; // { items } of null (nog niet aangemaakt)
@@ -341,7 +341,8 @@ const BACKUP_COLLECTIONS = [
   "staffAccounts", "pinResetRequests", "pinResetLimits", "staffDailyCounters", "settings", "auditConfig", "audits",
   "auditVariants", // V3A: audit-varianten
   "questionBank", // V3C: standaardvragen
-  "closingChecklists", "closingChecks", "floorPlans" // V4: sluitchecklist + plattegrond (loginLookup en settings/loginAccess bewust NIET: geheim)
+  "closingChecklists", "closingChecks", "floorPlans", // V4: sluitchecklist + plattegrond (loginLookup en settings/loginAccess bewust NIET: geheim)
+  "taskGone" // V4 punt 14: markers van goedgekeurde/verwijderde taken (geen namen)
 ];
 
 function toPlain(value) {
@@ -1478,6 +1479,7 @@ export function renderPrintView(id) {
   const { dom } = ctx;
   const t = auditTotal(a);
   const allTasks = ctx.getTasks();
+  const taskStatus = auditTaskStatus(a);
   const tasks = (a.taskIds || []).map((tid) => allTasks.find((x) => x.id === tid)).filter(Boolean);
   const completed = a.completedAt && a.completedAt.toDate ? formatDateTime(a.completedAt.toDate().toISOString()) : "";
   const vName = auditVariantName(a);
@@ -1504,7 +1506,7 @@ export function renderPrintView(id) {
             <tr><th>Datum</th><td>${formatDate(a.auditDate)}</td></tr>
             <tr><th>Afgerond</th><td>${completed || "–"}</td></tr>
             <tr><th>Totaalscore</th><td>${t.good}/${t.total} (${pct(t.good, t.total)}%)</td></tr>
-            <tr><th>Taken / notities</th><td>${a.taskCount || 0} taken · ${a.notesCount || 0} notities</td></tr>
+            <tr><th>Taken / notities</th><td>${a.taskCount || 0} taken · ${a.notesCount || 0} notities${taskStatus.weg ? ` · ${taskStatus.weg} goedgekeurd of verwijderd` : ""}</td></tr>
           </tbody>
         </table>
         <h2>Onderdelen</h2>

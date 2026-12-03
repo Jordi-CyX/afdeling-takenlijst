@@ -100,6 +100,11 @@ const d = L.diffLookups(new Map([["a", { employeeId: "e1", pinVersion: 1, loginK
 t("login: diff schrijft nieuw, verwijdert weg", eq(d.writes.map((w) => w[0]), ["b"]) && eq(d.deletes, ["c"]));
 t("login: settings/loginAccess normaliseren", eq(L.normalizeLoginAccess({ sanitair: { code: "ABCDEFGH" }, tegels: { code: "slecht" } }), { sanitair: "ABCDEFGH", tegels: "" }));
 
+// Punt 14: goedkeuren
+t("goedkeuren: bevestiging enkelvoud", L.approveConfirmText(1) === "Goedkeuren verwijdert de taak definitief." && L.approveConfirmText() === "Goedkeuren verwijdert de taak definitief.");
+t("goedkeuren: bevestiging met aantal", L.approveConfirmText(3) === "Goedkeuren verwijdert 3 taken definitief.");
+t("goedkeuren: alleen pending", eq(L.approveEligible([{ id: "a", status: "pending" }, { id: "b", status: "open" }, { id: "c", status: "afgerond" }], ["a", "b", "c", "z"]), { ids: ["a"], skipped: 2, missing: 1 }));
+
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;
 console.log(`${pass}/${results.length} PASS`);

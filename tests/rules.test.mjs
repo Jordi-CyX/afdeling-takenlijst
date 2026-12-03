@@ -819,6 +819,38 @@ await t("v4-login", "staff/anoniem: schrijven en verwijderen faalt", async () =>
 await t("v4-login", "admin: list en delete slaagt", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertSucceeds(A().collection("loginLookup").get()); await assertSucceeds(A().doc(`loginLookup/${lookupId}`).delete()); });
 await t("v4-ongewijzigd", "staff: settings/locations lezen blijft werken; maintenance voor iedereen", async () => { await assertSucceeds(S().doc("settings/locations").get()); await seedDoc("settings/maintenance", { enabled: false, updatedAt: TS.now() }); await assertSucceeds(UN().doc("settings/maintenance").get()); });
 
+// V4 punt 14: goedkeuren verwijdert de taak; foto's zitten in de taak; taskGone voorkomt heraanmaken.
+await t("v4-punt14", "admin: taak + taskMeta + taskCompletions wissen en taskGone zetten slaagt", async () => {
+  await seedDoc("tasks/p14-1", { title: "x", status: "pending" });
+  await seedDoc("taskMeta/p14-1", { dueDate: ymd() });
+  await seedDoc("taskCompletions/p14-1", { employeeId: "emp-mwa", name: "Medewerker A", at: TS.now() });
+  const db = A();
+  const b = db.batch();
+  b.delete(db.doc("tasks/p14-1"));
+  b.delete(db.doc("taskMeta/p14-1"));
+  b.delete(db.doc("taskCompletions/p14-1"));
+  b.set(db.doc("taskGone/p14-1"), { updatedAt: ST() });
+  await assertSucceeds(b.commit());
+});
+await t("v4-punt14", "admin: taskGone met naam of extra veld faalt", () => assertFails(A().doc("taskGone/p14-x").set({ updatedAt: ST(), name: "x" })));
+await t("v4-punt14", "admin: taskGone zonder servertijd faalt", () => assertFails(A().doc("taskGone/p14-y").set({ updatedAt: TS.now() })));
+await t("v4-punt14", "staff: taak verwijderen faalt (geen extra rechten)", () => assertFails(S().doc("tasks/t1").delete()));
+await t("v4-punt14", "staff: taskMeta verwijderen faalt", () => assertFails(S().doc("taskMeta/t1").delete()));
+await t("v4-punt14", "staff: taskGone schrijven faalt", () => assertFails(S().doc("taskGone/p14-s").set({ updatedAt: ST() })));
+await t("v4-punt14", "staff en reader: taskGone get slaagt, list faalt", async () => {
+  await seedDoc("taskGone/p14-g", { updatedAt: TS.now() });
+  await assertSucceeds(S().doc("taskGone/p14-g").get());
+  await assertSucceeds(RD().doc("taskGone/p14-g").get());
+  await assertFails(S().collection("taskGone").get());
+  await assertFails(RD().collection("taskGone").get());
+});
+await t("v4-punt14", "niet ingelogd: taskGone get faalt", async () => { await seedDoc("taskGone/p14-g", { updatedAt: TS.now() }); await assertFails(UN().doc("taskGone/p14-g").get()); });
+await t("v4-punt14", "staff: herhaal-instantie aanmaken als taskGone bestaat faalt", async () => {
+  const id = `rec-loc_${ymd(3)}`;
+  await seedDoc("taskGone/" + id, { updatedAt: TS.now() });
+  await assertFails(S2().doc("tasks/" + id).set(locInst({ occurrenceDate: ymd(3) })));
+});
+
 await env.cleanup();
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

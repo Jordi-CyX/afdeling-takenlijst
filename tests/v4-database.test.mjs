@@ -20,13 +20,16 @@ t("terugknop via sectionParent (onderdelen → Database)", /sectionParent/.test(
 t("setupDatabasePage koppelt tegels aan showSection", /function setupDatabasePage\(\)[\s\S]{0,200}data-db-go[\s\S]{0,120}showSection/.test(admin));
 t("db-controle-badge wordt bijgewerkt", /db-controle-badge/.test(admin));
 t("v4-roots aanwezig (beheer, login, bulk)", /id="v4-beheer-root"/.test(html) && /id="v4-login-root"/.test(html) && /id="bulk-bar"/.test(html));
-t("versie 31 overal", /ZEIKLIJST_ADMIN_VERSION = 31/.test(read("admin/version.js")) && !/\?v=30"/.test(html + admin + v2 + v4));
+t("versie 32 overal", /ZEIKLIJST_ADMIN_VERSION = 32/.test(read("admin/version.js")) && !/\?v=31"/.test(html + admin + v2 + v4));
 const cols = (v2.match(/BACKUP_COLLECTIONS = \[([\s\S]*?)\];/) || ["", ""])[1];
-t("ruwe back-up bevat closingChecklists, closingChecks, floorPlans", ["closingChecklists", "closingChecks", "floorPlans"].every((c) => cols.includes(`"${c}"`)));
+t("ruwe back-up bevat closingChecklists, closingChecks, floorPlans, taskGone", ["closingChecklists", "closingChecks", "floorPlans", "taskGone"].every((c) => cols.includes(`"${c}"`)));
 t("ruwe back-up leest geen loginLookup/loginAccess/startCodes", !/"loginLookup"|"loginAccess"|"startCodes"/.test(cols) && /name === "settings" && d.id === "loginAccess"/.test(v2));
 t("busy-guard kent v4", /isV4Busy\(\)/.test(admin));
 t("medewerker verwijderen ruimt inlog en tellers op (B3)", /function removeEmployee[\s\S]*staffAccounts[\s\S]*staffDailyCounters[\s\S]*pinResetRequests[\s\S]*loginLookup/.test(admin) && /anonymizePlan/.test(admin));
+t("goedkeuren verwijdert (bevestiging + applyApproveDeletes + taskGone)", /approveConfirmText/.test(admin) && /function applyApproveDeletes/.test(admin) && /doc\(db, "taskGone"/.test(admin));
+t("punt 15: --bg-stripes alleen in admin.css, niet in styles.css", /--bg-stripes/.test(read("admin/admin.css")) && /repeating-linear-gradient\(45deg/.test(read("admin/admin.css")) && !/--bg-stripes/.test(read("styles.css")));
 for (const r of results) console.log(r.join(" | "));
+
 const pass = results.filter((r) => r[0] === "PASS").length;
 console.log(`${pass}/${results.length} PASS`);
 process.exit(pass === results.length ? 0 : 1);

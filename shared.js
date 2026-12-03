@@ -431,6 +431,23 @@ export function assertDocSize(payload, extraMessage = "") {
   }
 }
 
+// V4 punt 14: doc-id van een herhaal-instantie is vast per sjabloon + periode (datum).
+export function occurrenceDocId(templateId, due) {
+  return `${templateId}_${due}`;
+}
+
+// True als die periode al een taak heeft, of als taskGone/{id} hem als goedgekeurd/verwijderd markeert
+// (anders zou generateDueInstances dezelfde instantie opnieuw aanmaken).
+export function isOccurrenceRecorded(templateId, due, tasks, goneIds) {
+  if (!templateId || !due) return false;
+  const id = occurrenceDocId(templateId, due);
+  if (goneIds && typeof goneIds.has === "function" && goneIds.has(id)) return true;
+  if (Array.isArray(goneIds) && goneIds.includes(id)) return true;
+  return (Array.isArray(tasks) ? tasks : []).some(
+    (t) => t && (t.id === id || (t.recurringId === templateId && t.occurrenceDate === due))
+  );
+}
+
 // V4 B2: geen nieuwe instantie zolang er van hetzelfde sjabloon nog een open taak is.
 // Een pending- of afgeronde instantie blokkeert niet. Pure helper, getest in zl-tests/recurring-b2.test.mjs.
 export function hasOpenInstance(templateId, tasks) {
@@ -446,8 +463,8 @@ export async function generateDueInstances(templates, tasks) {
     if (template.paused) continue;
     const due = latestDueOnOrBefore(template, today);
     if (!due) continue;
-    const id = `${template.id}_${due}`;
-    if (tasks.some((t) => t.id === id || (t.recurringId === template.id && t.occurrenceDate === due))) continue;
+    const id = occurrenceDocId(template.id, due);
+    if (isOccurrenceRecorded(template.id, due, tasks)) continue;
     if (hasOpenInstance(template.id, tasks)) continue;
     const payload = serializeTask({
       title: template.title,
@@ -469,9 +486,12 @@ export async function generateDueInstances(templates, tasks) {
     try {
       assertDocSize(payload);
       const ref = doc(db, "tasks", id);
+      // taskGone/{id} (ZLA, punt 14): goedgekeurde instantie van deze periode niet opnieuw zetten.
+      const goneRef = doc(db, "taskGone", id);
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
-        if (snap.exists()) return;
+        const gone = await tx.get(goneRef);
+        if (snap.exists() || gone.exists()) return;
         tx.set(ref, payload);
       });
     } catch {

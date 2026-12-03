@@ -401,3 +401,23 @@ export function diffLookups(desired, existing) {
   for (const id of existing.keys()) if (!desired.has(id)) deletes.push(id);
   return { writes, deletes };
 }
+
+
+// ---------- Punt 14: goedkeuren verwijdert de taak ----------
+// Foto's van een taak staan in tasks/{id}.photos (data-URL's, max. 4). Geen aparte collectie,
+// geen Storage. reports.photo hoort bij meldingen en blijft staan. Foto's op het recurring-sjabloon blijven staan.
+export const APPROVE_CONFIRM = "Goedkeuren verwijdert de taak definitief";
+
+export function approveConfirmText(n = 1) {
+  const c = Number(n) || 0;
+  if (c <= 1) return "Goedkeuren verwijdert de taak definitief.";
+  return `Goedkeuren verwijdert ${c} taken definitief.`;
+}
+
+// Alleen pending taken komen voor goedkeuren in aanmerking.
+export function approveEligible(tasks, ids) {
+  const set = new Set(ids || []);
+  const chosen = (tasks || []).filter((t) => set.has(t.id));
+  const ok = chosen.filter((t) => t.status === "pending");
+  return { ids: ok.map((t) => t.id), skipped: chosen.length - ok.length, missing: set.size - chosen.length };
+}

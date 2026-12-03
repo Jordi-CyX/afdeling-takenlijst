@@ -12,7 +12,7 @@ import {
   FLOOR_PLAN_MAX_CHARS, FLOOR_PLAN_CAPTION_MAX, isSafePlanDataUrl, fitSize, nextCompressionStep, plansIndex,
   LOGIN_DEPARTMENTS, LOGIN_DEPARTMENT_LABELS, generateDepartmentCode, formatDepartmentCode, normalizeLoginAccess,
   computeLoginEntries, diffLookups, chunk
-} from "./v4-logic.js?v=31";
+} from "./v4-logic.js?v=32";
 
 let ctx = null;
 const flag = (b) => (b ? "1" : "");
@@ -513,7 +513,7 @@ const loginRotated = {};
 async function lookupModule() {
   if (lookupMod || lookupModError) return lookupMod;
   try {
-    const m = await import("../login-lookup.js?v=31");
+    const m = await import("../login-lookup.js?v=32");
     if (typeof m.loginLookupId !== "function") throw new Error("geen loginLookupId");
     lookupMod = m;
   } catch {
