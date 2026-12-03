@@ -5,7 +5,7 @@ export const FOLD_STORE_KEY = "zeiklijst-admin-folds-v3c";
 export const BANK_MAX = 200; // max. aantal standaardvragen dat de admin-app toont/bewaart
 export const BANK_TEXT_MAX = 200;
 export const BANK_TASK_MAX = 120;
-export const BANK_REASONS_MAX = 20;
+export const BANK_REASONS_MAX = 10; // V4 (B5): regels controleren max. 10 keuzes per standaardvraag
 export const BANK_REASON_LABEL_MAX = 60;
 
 // Stabiele sleutel per pagina + kopje: tellers, cijfers en "· variantnaam" tellen niet mee,

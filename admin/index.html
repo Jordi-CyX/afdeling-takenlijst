@@ -29,14 +29,14 @@
   }
 }
   </script>
-  <script src="version.js?v=30"></script>
-  <link rel="manifest" href="manifest.webmanifest?v=30">
+  <script src="version.js?v=31"></script>
+  <link rel="manifest" href="manifest.webmanifest?v=31">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=27">
   <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=27">
   <link rel="icon" href="favicon.ico?v=27" sizes="any">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=27">
-  <link rel="stylesheet" href="../styles.css?v=30">
-  <link rel="stylesheet" href="admin.css?v=30">
+  <link rel="stylesheet" href="../styles.css?v=31">
+  <link rel="stylesheet" href="admin.css?v=31">
 </head>
 <body>
   <header>
@@ -60,8 +60,6 @@
           <ul id="nav-menu" class="nav-menu hidden" role="menu">
             <li role="none"><button type="button" role="menuitem" data-section="dashboard">Dashboard</button></li>
             <li role="none"><button type="button" role="menuitem" data-section="audit">Audit lopen</button></li>
-            <li role="none"><button type="button" role="menuitem" data-section="audits">Audits</button></li>
-            <li role="none"><button type="button" role="menuitem" data-section="beheer">Locaties</button></li>
             <li role="none">
               <button type="button" role="menuitem" data-section="medewerkers">
                 Overzicht Medewerkers
@@ -76,19 +74,18 @@
               </button>
             </li>
             <li role="none">
-              <button type="button" role="menuitem" data-section="controle">
-                Controle
-                <span id="nav-controle-badge" class="nav-badge hidden">0</span>
-              </button>
-            </li>
-            <li role="none"><button type="button" role="menuitem" data-section="workflow">Workflow</button></li>
-            <li role="none">
               <button type="button" role="menuitem" data-section="meldingen">
                 Meldingen
                 <span id="nav-reports-badge" class="nav-badge nav-badge-report hidden">0</span>
               </button>
             </li>
-            <li role="none"><button type="button" role="menuitem" data-section="data">Data</button></li>
+            <!-- V4 punt 12: Data, Locaties, Audits, Controle en Workflow staan onder Database. -->
+            <li role="none">
+              <button type="button" role="menuitem" data-section="database">
+                Database
+                <span id="nav-controle-badge" class="nav-badge hidden">0</span>
+              </button>
+            </li>
             <li role="none" class="made-by">Made by Jordi-CyX</li>
           </ul>
         </nav>
@@ -157,6 +154,33 @@
       <div id="dashboard-pending"></div>
     </section>
 
+    <section id="section-database" class="admin-section hidden" data-section="database">
+      <h2>Database</h2>
+      <p class="section-intro">Beheer en controle. Tik op een tegel.</p>
+      <div class="stat-cards db-tiles">
+        <button type="button" class="stat-card db-tile" data-db-go="data">
+          <span class="stat-value db-tile-title">Data</span>
+          <span class="stat-label">Back-up, Excel, onderhoud</span>
+        </button>
+        <button type="button" class="stat-card db-tile" data-db-go="beheer">
+          <span class="stat-value db-tile-title">Locaties</span>
+          <span class="stat-label">Paden, sluitchecklist, plattegrond</span>
+        </button>
+        <button type="button" class="stat-card db-tile" data-db-go="audits">
+          <span class="stat-value db-tile-title">Audits</span>
+          <span class="stat-label">Gelopen audits, varianten, vragenlijsten</span>
+        </button>
+        <button type="button" class="stat-card db-tile stat-pending" data-db-go="controle">
+          <span class="stat-value db-tile-title">Controle <span id="db-controle-badge" class="nav-badge hidden">0</span></span>
+          <span class="stat-label">Pending taken goedkeuren</span>
+        </button>
+        <button type="button" class="stat-card db-tile" data-db-go="workflow">
+          <span class="stat-value db-tile-title">Workflow</span>
+          <span class="stat-label">Wie heeft wat openstaan</span>
+        </button>
+      </div>
+    </section>
+
     <section id="section-audit" class="admin-section hidden" data-section="audit">
       <h2>Audit lopen</h2>
       <div id="audit-root" class="audit-root"></div>
@@ -175,12 +199,14 @@
     <section id="section-beheer" class="admin-section hidden" data-section="beheer">
       <h2>Locaties</h2>
       <div id="beheer-root" class="emp-dash"></div>
+      <div id="v4-beheer-root" class="emp-dash"></div>
     </section>
 
     <section id="section-medewerkers" class="admin-section hidden" data-section="medewerkers">
       <h2>Overzicht Medewerkers</h2>
       <p class="section-intro">Tik op een medewerker voor startcode, pincode resetten en extra gegevens.</p>
       <div id="medewerkers-pin-resets" class="pin-reset-list hidden"></div>
+      <h3>Nieuwe medewerker</h3>
       <form id="add-employee-form">
         <label>
           Nieuwe medewerker
@@ -191,10 +217,14 @@
           <button type="button" id="seed-employees-btn" class="secondary">Standaardlijst vullen</button>
         </div>
       </form>
+      <h3>Startcodes</h3>
       <div class="bulk-startcodes">
         <button type="button" id="bulk-startcodes-btn">Startcodes maken voor alle actieve medewerkers</button>
         <p class="pin-meta">Iedereen krijgt een nieuwe eenmalige code (7 dagen geldig). Oude pincodes werken daarna niet meer.</p>
       </div>
+      <h3>Inloggen met naam en pincode</h3>
+      <div id="v4-login-root" class="login-card"></div>
+      <h3>Medewerkers</h3>
       <div id="employee-list"></div>
     </section>
 
@@ -369,6 +399,7 @@
           <span id="filters-active-text">Filters actief</span>
           <button type="button" id="filters-clear" class="secondary">Wis filters</button>
         </div>
+        <div id="bulk-bar" class="bulk-bar"></div>
         <div id="task-list"></div>
       </details>
 
@@ -501,6 +532,6 @@
     <img id="lightbox-image" alt="">
   </div>
 
-  <script type="module" src="admin.js?v=30"></script>
+  <script type="module" src="admin.js?v=31"></script>
 </body>
 </html>

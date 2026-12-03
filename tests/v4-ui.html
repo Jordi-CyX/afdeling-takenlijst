@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="UTF-8"><title>v4 ui</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../admin/admin.css"></head>
+<body>
+<!-- Browsertest V4 (ZLA v31): Database-dashboard (telefoon + pc), tegelgroottes en inklapbare kopjes. Geen Firebase. -->
+<main id="admin-app"></main>
+<pre id="out">BEZIG</pre>
+<script type="module">
+const res = [];
+const t = (name, ok) => res.push(`${ok ? "PASS" : "FAIL"} | ${name}`);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const hidden = (el) => getComputedStyle(el).display === "none";
+const wide = innerWidth >= 640;
+try {
+  localStorage.clear();
+  const src = await (await fetch("../admin/index.html")).text();
+  const doc = new DOMParser().parseFromString(src, "text/html");
+  const app = document.getElementById("admin-app");
+  for (const id of ["section-dashboard", "section-database", "section-medewerkers"]) {
+    const s = doc.getElementById(id);
+    s.classList.remove("hidden");
+    app.append(document.importNode(s, true));
+  }
+  // Dashboard: tegelraster met grootte-klassen
+  const grid = document.querySelector("#section-dashboard > .dashboard-stats");
+  grid.classList.add("v4-tiles");
+  const open = document.getElementById("stat-open-card"), pend = document.getElementById("stat-pending-card"), over = document.getElementById("stat-overdue-card");
+  open.classList.add("tile-l"); pend.classList.add("tile-s");
+  await tick();
+  const w = (el) => el.getBoundingClientRect().width;
+  t(`tegels: ${wide ? "groot breder dan normaal" : "groot en normaal volle breedte"}, klein smaller (${wide ? "pc" : "telefoon"})`, (wide ? w(open) > w(over) + 5 : Math.abs(w(open) - w(over)) < 2) && w(pend) < w(over) - 5);
+  pend.style.order = "-1"; await tick();
+  t("tegels: volgorde via CSS order", pend.getBoundingClientRect().top <= open.getBoundingClientRect().top && (pend.getBoundingClientRect().left < open.getBoundingClientRect().left || pend.getBoundingClientRect().top < open.getBoundingClientRect().top));
+  // Database-dashboard
+  const tiles = [...document.querySelectorAll("#section-database .db-tile")];
+  t("database: vijf tegels zichtbaar", tiles.length === 5 && tiles.every((x) => !hidden(x) && w(x) > 100));
+  const lefts = new Set(tiles.map((x) => Math.round(x.getBoundingClientRect().left)));
+  t(`database: ${wide ? "meerdere kolommen op pc" : "één kolom op telefoon"}`, wide ? lefts.size >= 2 : lefts.size === 1);
+  t("database: tegels passen in het scherm", tiles.every((x) => x.getBoundingClientRect().right <= innerWidth + 1));
+  t("database: tegels minstens 44 px hoog (aanraakdoel)", tiles.every((x) => x.getBoundingClientRect().height >= 44));
+  // Inklapbare kopjes in Medewerkers (v3c-techniek)
+  document.getElementById("employee-list").innerHTML = '<h3>Actieve medewerkers (1)</h3><div id="e1">Medewerker A</div><h3>Inactieve medewerkers (1)</h3><div id="e2">Medewerker B</div>';
+  document.getElementById("v4-login-root").innerHTML = '<p id="lg">codes</p>';
+  const { initV3c } = await import("../admin/v3c.js");
+  initV3c(); await tick();
+  const hs = [...document.querySelectorAll("#section-medewerkers h3")];
+  const byText = (s) => hs.find((h) => h.textContent.startsWith(s));
+  t("medewerkers: kopjes worden inklapbaar", ["Nieuwe medewerker", "Startcodes", "Inloggen met naam en pincode", "Medewerkers", "Actieve medewerkers"].every((s) => byText(s) && byText(s).getAttribute("role") === "button"));
+  byText("Inloggen met naam en pincode").click(); await tick();
+  t("medewerkers: login-kopje klapt alleen de codes in", hidden(document.getElementById("v4-login-root")) && !hidden(document.getElementById("employee-list")));
+  byText("Startcodes").click(); await tick();
+  t("medewerkers: startcodes-kopje laat de lijst staan", !hidden(document.getElementById("employee-list")));
+  byText("Actieve medewerkers").click(); await tick();
+  t("medewerkers: groep Actief klapt in, Inactief blijft", hidden(document.getElementById("e1")) && !hidden(document.getElementById("e2")));
+} catch (err) { t(`fout: ${err.message}`, false); }
+const pass = res.filter((r) => r.startsWith("PASS")).length;
+document.getElementById("out").textContent = `${res.join("\n")}\nRESULT ${pass}/${res.length}`;
+</script>
+</body></html>

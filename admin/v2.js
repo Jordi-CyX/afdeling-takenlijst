@@ -18,15 +18,16 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, localDateKey, amsterdamDateKey, formatDate, formatDateTime } from "../shared.js";
-import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=30";
-import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=30";
+import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=31";
+import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=31";
 import {
   DEFAULT_VARIANT_ID, VARIANT_NAME_MAX, RANBY_MAX, CUSTOM_TASK_TEXT_MAX,
   variantIdOf, normalizeVariant, mergeVariants, previousSameVariant, compareRows, cleanCustomTask, customTaskTitle
-} from "./v3a-logic.js?v=30";
-import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=30";
-import { BANK_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=30";
-import { applyFolds } from "./v3c.js?v=30";
+} from "./v3a-logic.js?v=31";
+import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=31";
+import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=31";
+import { applyFolds } from "./v3c.js?v=31";
+import { compareDelta, deltaText } from "./v4-logic.js?v=31";
 
 let ctx = null;
 let locationsDoc = null; // { items } of null (nog niet aangemaakt)
@@ -142,7 +143,9 @@ function normalizeLocationsDoc(data) {
     .filter((it) => it && typeof it.id === "string" && typeof it.label === "string")
     .map((it, i) => ({ id: it.id, label: it.label, order: Number(it.order) || i + 1, active: it.active !== false, staffSelectable: it.staffSelectable !== false, department: depts[it.id] || "" }))
     .sort((a, b) => a.order - b.order);
-  return { items, hasDepartments: Boolean(data.departments && typeof data.departments === "object") };
+  // V4: index van plattegronden {locationId: ms} blijft bewaard bij opslaan van de locatielijst.
+  const plans = data.plans && typeof data.plans === "object" && !Array.isArray(data.plans) ? { ...data.plans } : null;
+  return { items, hasDepartments: Boolean(data.departments && typeof data.departments === "object"), plans };
 }
 
 function normalizeConfig(data) {
@@ -179,6 +182,14 @@ export function taskLocationText(task) {
   return (task.location || "").trim();
 }
 
+// V4 (B3): alle afvinkers en audits (voor anonimiseren bij verwijderen van een medewerker).
+export function allCompletions() {
+  return [...completions.entries()].map(([id, c]) => ({ id, ...c }));
+}
+export function allAudits() {
+  return audits.slice();
+}
+
 export function completionFor(taskId) {
   return completions.get(taskId) || null;
 }
@@ -212,6 +223,7 @@ async function saveLocations(items) {
   for (const it of sorted) if (it.active && it.staffSelectable) labels[it.id] = it.label;
   const data = { items: sorted, labels, updatedAt: serverTimestamp() };
   if (withMap) data.departments = departments;
+  if (locationsDoc && locationsDoc.plans) data.plans = locationsDoc.plans;
   return ctx.safeWrite(() => setDoc(doc(db, "settings", "locations"), data));
 }
 
@@ -328,7 +340,8 @@ const BACKUP_COLLECTIONS = [
   "tasks", "taskMeta", "taskCompletions", "recurring", "employees", "employeeDetails", "staffProfiles", "reports",
   "staffAccounts", "pinResetRequests", "pinResetLimits", "staffDailyCounters", "settings", "auditConfig", "audits",
   "auditVariants", // V3A: audit-varianten
-  "questionBank" // V3C: standaardvragen
+  "questionBank", // V3C: standaardvragen
+  "closingChecklists", "closingChecks", "floorPlans" // V4: sluitchecklist + plattegrond (loginLookup en settings/loginAccess bewust NIET: geheim)
 ];
 
 function toPlain(value) {
@@ -352,7 +365,8 @@ export async function exportRawBackup() {
     for (const name of BACKUP_COLLECTIONS) {
       try {
         const snap = await getDocs(collection(db, name));
-        out.collections[name] = snap.docs.map((d) => {
+        // V4: de afdelingscodes (settings/loginAccess) horen niet in een downloadbestand.
+        out.collections[name] = snap.docs.filter((d) => !(name === "settings" && d.id === "loginAccess")).map((d) => {
           const data = toPlain(d.data());
           if (name === "staffAccounts") delete data.startCode; // geen (gebruikte) codes in de back-up
           return { id: d.id, data };
@@ -1351,6 +1365,7 @@ function auditCard(a) {
       <div class="score-bars">
         ${(a.sections || []).map((s) => { const sc = s.score || sectionScore(s); return dom`<div class="score-bar-row"><span>${s.label}</span><meter min="0" max="${sc.total || 1}" low="${(sc.total || 1) * 0.6}" high="${(sc.total || 1) * 0.9}" optimum="${sc.total || 1}" value="${sc.good}"></meter><span class="score-num">${sc.good}/${sc.total}</span></div>`; })}
       </div>
+      ${auditCompareBlock(a)}
       <div class="form-actions">
         <button type="button" class="secondary" data-toggle-audit="${a.id}" aria-expanded="${open ? "true" : "false"}">${open ? "Details verbergen" : "Details en notities"}</button>
         <button type="button" class="secondary" data-audit-tasks="${a.id}">Taken bekijken</button>
@@ -1359,6 +1374,30 @@ function auditCard(a) {
       </div>
       ${open ? auditDetails(a) : ""}
     </article>`;
+}
+
+// V4 punt 3: vergelijking per onderdeel met de vorige audits van dezelfde variant, ook in ZLA (niet alleen de PDF).
+function auditCompareBlock(a) {
+  const { dom } = ctx;
+  if (!auditCompares(a)) return "";
+  const withMs = (x) => ({ ...x, startedAtMs: startedMs(x) });
+  const prev = previousSameVariant(completedAudits().map(withMs), withMs(a), 2);
+  if (!prev.length) return dom`<p class="pin-meta audit-compare-none">Vergelijken: nog geen eerdere audit van deze variant.</p>`;
+  const cmp = compareRows(a, prev, (s) => s.score || sectionScore(s));
+  const p = (v) => (typeof v === "number" ? `${v}%` : "–");
+  const head = [...prev].reverse();
+  while (head.length < 2) head.unshift(null);
+  const deltaCell = (pcts) => { const d = compareDelta(pcts); return dom`<td class="${d === null ? "" : d < 0 ? "delta-down" : d > 0 ? "delta-up" : ""}">${deltaText(d)}</td>`; };
+  return dom`<div class="audit-compare">
+    <h5>Vergelijking per onderdeel (${auditVariantName(a)})</h5>
+    <div class="trend-wrap"><table class="trend-table compare-table">
+      <thead><tr><th scope="col">Onderdeel</th>${head.map((x) => dom`<th scope="col">${x ? formatDate(x.auditDate) : "–"}</th>`)}<th scope="col">Deze</th><th scope="col">Verschil</th></tr></thead>
+      <tbody>
+        ${cmp.rows.map((r) => dom`<tr class="${r.declining ? "declining" : ""}"><th scope="row">${r.label}${r.declining ? dom`<span class="badge overdue">Dalend</span>` : ""}</th>${r.pcts.map((v) => dom`<td>${p(v)}</td>`)}${deltaCell(r.pcts)}</tr>`)}
+        <tr class="trend-total"><th scope="row">Totaal</th>${cmp.total.pcts.map((v) => dom`<td>${p(v)}</td>`)}${deltaCell(cmp.total.pcts)}</tr>
+      </tbody>
+    </table></div>
+  </div>`;
 }
 
 function auditDetails(a) {
@@ -1879,6 +1918,8 @@ function renderBankAdmin() {
 }
 
 async function saveBankQuestion(id, q) {
+  // V4 (B5): de regels staan max. 10 keuzes per standaardvraag toe; niet stil inkorten.
+  if (q && Array.isArray(q.reasons) && q.reasons.length > BANK_REASONS_MAX) { ctx.showToast(`Een standaardvraag heeft maximaal ${BANK_REASONS_MAX} keuzes.`); return false; }
   const payload = bankPayload(q);
   if (!payload) { ctx.showToast("Deze vraag is niet compleet."); return false; }
   if (bankDocs.some((b) => b.id !== id && sameQuestionText(b, payload))) { ctx.showToast("Deze standaardvraag bestaat al."); return false; }

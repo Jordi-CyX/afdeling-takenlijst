@@ -16,6 +16,8 @@ const ASSETS = [
   "./v3b-logic.js",
   "./v3c.js",
   "./v3c-logic.js",
+  "./v4.js",
+  "./v4-logic.js",
   "./admin.css",
   "./manifest.webmanifest",
   "./icons/icon-192.png",

@@ -702,6 +702,123 @@ await t("v3c-bank", "reader: lezen en schrijven faalt", async () => { await seed
 await t("v3c-bank", "anoniem: lezen en schrijven faalt", async () => { await seedDoc("questionBank/vast", { ...bankQ(), createdAt: TS.now(), updatedAt: TS.now() }); await assertFails(anonCtx().doc("questionBank/vast").get()); await assertFails(anonCtx().doc("questionBank/nieuw").set(bankQ())); });
 await t("v3c-bank", "bestaande regels ongewijzigd: variant en auditConfig blijven werken", async () => { await assertSucceeds(A().doc("auditVariants/standaard").set(variant())); await assertSucceeds(A().doc("auditConfig/current").set({ version: 3, updatedAt: ST(), sections: [] })); });
 
+// --- V4.0 (admin v31): B5, sluitchecklist, plattegrond, claim (B1/V7), inloggen (login-A) ---
+const amsDay = (off = 0) => new Date(Date.now() + 3600000 + off * DAY).toISOString().slice(0, 10);
+const checklist = (over = {}) => ({ scopeType: "pad", scopeId: "pad-16", title: "Sluiten pad 16", items: [{ id: "licht", text: "Licht uit" }, { id: "deur", text: "Deur dicht" }], itemIds: ["licht", "deur"], active: true, order: 1, updatedAt: ST(), ...over });
+const seedChecklist = (id = "pad-16", over = {}) => seedDoc(`closingChecklists/${id}`, { ...checklist({ scopeId: id, ...over }), updatedAt: TS.now() });
+const tick = (by = "emp-staff") => ({ by, at: ST() });
+const checkId = (day = amsDay(), scope = "pad-16") => `${day}_${scope}`;
+const checkDoc = (items, over = {}) => ({ date: amsDay(), scopeId: "pad-16", items, updatedAt: ST(), ...over });
+
+// B5: questionBank inhoud
+await t("v4-b5", "admin: keuzes met geldige items slaagt", () => { const q = bankQ({ reasons: [{ id: "a", label: "Vuil", taskText: "Vegen" }, { id: "b", label: "Kapot", taskText: "Melden" }] }); delete q.taskText; return assertSucceeds(A().doc("questionBank/k2").set(q)); });
+await t("v4-b5", "admin: keuze zonder taskText faalt", () => { const q = bankQ({ reasons: [{ id: "a", label: "Vuil" }] }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: keuze met leeg label faalt", () => { const q = bankQ({ reasons: [{ id: "a", label: " ", taskText: "x" }] }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: keuze label > 60 faalt", () => { const q = bankQ({ reasons: [{ id: "a", label: "x".repeat(61), taskText: "x" }] }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: 10e keuze ongeldig faalt", () => { const r = Array.from({ length: 10 }, (_, i) => ({ id: `k${i}`, label: "L", taskText: "T" })); r[9] = { id: "k9", label: "L", taskText: 5 }; const q = bankQ({ reasons: r }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: 11 keuzes faalt (max. 10)", () => { const r = Array.from({ length: 11 }, (_, i) => ({ id: `k${i}`, label: "L", taskText: "T" })); const q = bankQ({ reasons: r }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: 10 geldige keuzes slaagt", () => { const r = Array.from({ length: 10 }, (_, i) => ({ id: `k${i}`, label: "L", taskText: "T" })); const q = bankQ({ reasons: r }); delete q.taskText; return assertSucceeds(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: keuze met extra veld faalt", () => { const q = bankQ({ reasons: [{ id: "a", label: "L", taskText: "T", foto: "x" }] }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: lege followUp.text faalt", () => { const q = bankQ({ followUp: { text: " ", trigger: "ja", taskText: "b" } }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: followUp.text > 200 faalt", () => { const q = bankQ({ followUp: { text: "x".repeat(201), trigger: "ja", taskText: "b" } }); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: taskText én followUp faalt (precies één soort)", () => assertFails(A().doc("questionBank/k").set(bankQ({ followUp: { text: "a", trigger: "ja", taskText: "b" } }))));
+await t("v4-b5", "admin: geen enkele soort faalt", () => { const q = bankQ(); delete q.taskText; return assertFails(A().doc("questionBank/k").set(q)); });
+await t("v4-b5", "admin: lege taskText faalt", () => assertFails(A().doc("questionBank/k").set(bankQ({ taskText: "" }))));
+
+// Sluitchecklist: sjabloon
+await t("v4-checklist", "admin: pad-sjabloon aanmaken slaagt", () => assertSucceeds(A().doc("closingChecklists/pad-16").set(checklist())));
+await t("v4-checklist", "admin: afdeling-sjabloon slaagt", () => assertSucceeds(A().doc("closingChecklists/tegels").set(checklist({ scopeType: "afdeling", scopeId: "tegels" }))));
+await t("v4-checklist", "admin: zonder order slaagt", () => { const c = checklist(); delete c.order; return assertSucceeds(A().doc("closingChecklists/pad-16").set(c)); });
+await t("v4-checklist", "admin: scopeId ongelijk aan doc-id faalt", () => assertFails(A().doc("closingChecklists/pad-17").set(checklist())));
+await t("v4-checklist", "admin: afdeling 'beide' faalt", () => assertFails(A().doc("closingChecklists/beide").set(checklist({ scopeType: "afdeling", scopeId: "beide" }))));
+await t("v4-checklist", "admin: pad met afdelingsnaam faalt", () => assertFails(A().doc("closingChecklists/tegels").set(checklist({ scopeId: "tegels" }))));
+await t("v4-checklist", "admin: itemIds ongelijk in lengte faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ itemIds: ["licht"] }))));
+await t("v4-checklist", "admin: dubbele itemIds faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ itemIds: ["licht", "licht"] }))));
+await t("v4-checklist", "admin: > 30 items faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ items: Array(31).fill({ id: "a", text: "b" }), itemIds: Array.from({ length: 31 }, (_, i) => `i${i}`) }))));
+await t("v4-checklist", "admin: lege titel faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ title: " " }))));
+await t("v4-checklist", "admin: extra veld faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ foto: "x" }))));
+await t("v4-checklist", "admin: updatedAt geen servertijd faalt", () => assertFails(A().doc("closingChecklists/pad-16").set(checklist({ updatedAt: TS.now() }))));
+await t("v4-checklist", "staff: lezen (get + list) slaagt", async () => { await seedChecklist(); await assertSucceeds(S().doc("closingChecklists/pad-16").get()); await assertSucceeds(S().collection("closingChecklists").get()); });
+await t("v4-checklist", "reader: lezen slaagt (V6)", async () => { await seedChecklist(); await assertSucceeds(RD().collection("closingChecklists").get()); });
+await t("v4-checklist", "staff: schrijven faalt", () => assertFails(S().doc("closingChecklists/pad-16").set(checklist())));
+await t("v4-checklist", "anoniem en inactief: lezen faalt", async () => { await seedChecklist(); await assertFails(anonCtx().doc("closingChecklists/pad-16").get()); await assertFails(staffCtx("u-inact").doc("closingChecklists/pad-16").get()); });
+await t("v4-checklist", "reader: schrijven faalt", () => assertFails(RD().doc("closingChecklists/pad-16").set(checklist())));
+
+// Sluitchecklist: afvinken
+await t("v4-checks", "staff: eerste vinkje van vandaag slaagt", async () => { await seedChecklist(); await assertSucceeds(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick() }))); });
+await t("v4-checks", "staff: tweede item erbij (update) slaagt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: { licht: { by: "emp-mwb", at: TS.now() } }, updatedAt: TS.now() }); await assertSucceeds(S().doc(`closingChecks/${checkId()}`).update({ "items.deur": tick(), updatedAt: ST() })); });
+await t("v4-checks", "staff: set met merge (ZL-stijl) slaagt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: { licht: { by: "emp-mwb", at: TS.now() } }, updatedAt: TS.now() }); await assertSucceeds(S().doc(`closingChecks/${checkId()}`).set({ date: amsDay(), scopeId: "pad-16", items: { deur: tick() }, updatedAt: ST() }, { merge: true })); });
+await t("v4-checks", "staff: eigen vinkje weghalen slaagt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: { licht: { by: "emp-staff", at: TS.now() } }, updatedAt: TS.now() }); await assertSucceeds(S().doc(`closingChecks/${checkId()}`).update({ "items.licht": DEL(), updatedAt: ST() })); });
+await t("v4-checks", "staff: vinkje van collega weghalen faalt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: { licht: { by: "emp-mwb", at: TS.now() } }, updatedAt: TS.now() }); await assertFails(S().doc(`closingChecks/${checkId()}`).update({ "items.licht": DEL(), updatedAt: ST() })); });
+await t("v4-checks", "staff: vinkje van collega overschrijven faalt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: { licht: { by: "emp-mwb", at: TS.now() } }, updatedAt: TS.now() }); await assertFails(S().doc(`closingChecks/${checkId()}`).update({ "items.licht": tick(), updatedAt: ST() })); });
+await t("v4-checks", "staff: twee items in één keer faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick(), deur: tick() }))); });
+await t("v4-checks", "staff: vinkje namens collega faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick("emp-mwb") }))); });
+await t("v4-checks", "staff: at geen servertijd faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: { by: "emp-staff", at: TS.now() } }))); });
+await t("v4-checks", "staff: onbekend item faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ kassa: tick() }))); });
+await t("v4-checks", "staff: inactieve lijst faalt", async () => { await seedChecklist("pad-16", { active: false }); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick() }))); });
+await t("v4-checks", "staff: lijst bestaat niet faalt", () => assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick() }))));
+await t("v4-checks", "staff: dag van 3 dagen geleden faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId(amsDay(-3))}`).set(checkDoc({ licht: tick() }, { date: amsDay(-3) }))); });
+await t("v4-checks", "staff: dag over 3 dagen faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId(amsDay(3))}`).set(checkDoc({ licht: tick() }, { date: amsDay(3) }))); });
+await t("v4-checks", "staff: id past niet bij date/scopeId faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId(amsDay(), "pad-17")}`).set(checkDoc({ licht: tick() }))); });
+await t("v4-checks", "staff: extra veld faalt", async () => { await seedChecklist(); await assertFails(S().doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick() }, { naam: "x" }))); });
+await t("v4-checks", "staff: date wijzigen bij update faalt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: {}, updatedAt: TS.now() }); await assertFails(S().doc(`closingChecks/${checkId()}`).update({ "items.licht": tick(), scopeId: "pad-17", updatedAt: ST() })); });
+await t("v4-checks", "staff: verwijderen faalt, admin slaagt", async () => { await seedChecklist(); await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: {}, updatedAt: TS.now() }); await assertFails(S().doc(`closingChecks/${checkId()}`).delete()); await assertSucceeds(A().doc(`closingChecks/${checkId()}`).delete()); });
+await t("v4-checks", "staff/reader: lezen slaagt, anoniem faalt", async () => { await seedDoc(`closingChecks/${checkId()}`, { date: amsDay(), scopeId: "pad-16", items: {}, updatedAt: TS.now() }); await assertSucceeds(S().collection("closingChecks").where("date", ">=", amsDay(-1)).get()); await assertSucceeds(RD().doc(`closingChecks/${checkId()}`).get()); await assertFails(anonCtx().doc(`closingChecks/${checkId()}`).get()); });
+await t("v4-checks", "inactieve medewerker: afvinken faalt", async () => { await seedChecklist(); await assertFails(staffCtx("u-inact").doc(`closingChecks/${checkId()}`).set(checkDoc({ licht: tick("emp-inact") }))); });
+await t("v4-checks", "admin: anonimiseren (B3) slaagt", async () => { await seedDoc(`closingChecks/${checkId(amsDay(-30))}`, { date: amsDay(-30), scopeId: "pad-16", items: { licht: { by: "emp-oud", at: TS.now() } }, updatedAt: TS.now() }); await assertSucceeds(A().doc(`closingChecks/${checkId(amsDay(-30))}`).update({ "items.licht.by": "verwijderd", updatedAt: ST() })); });
+
+// Plattegrond
+const PLAN = "data:image/webp;base64," + "A".repeat(1000);
+const plan = (over = {}) => ({ locationId: "pad-16", image: PLAN, caption: "Pad 16", updatedAt: ST(), ...over });
+await t("v4-plan", "admin: plattegrond opslaan slaagt", () => assertSucceeds(A().doc("floorPlans/pad-16").set(plan())));
+await t("v4-plan", "admin: jpeg zonder caption slaagt", () => { const p = plan({ image: "data:image/jpeg;base64,/9j/AAAA" }); delete p.caption; return assertSucceeds(A().doc("floorPlans/pad-16").set(p)); });
+await t("v4-plan", "admin: bijna 600000 tekens slaagt", () => assertSucceeds(A().doc("floorPlans/pad-16").set(plan({ image: "data:image/jpeg;base64," + "A".repeat(599000) }))));
+await t("v4-plan", "admin: > 600000 tekens faalt", () => assertFails(A().doc("floorPlans/pad-16").set(plan({ image: "data:image/jpeg;base64," + "A".repeat(600000) }))));
+await t("v4-plan", "admin: geen data-URL (svg/html) faalt", async () => { await assertFails(A().doc("floorPlans/pad-16").set(plan({ image: "data:image/svg+xml;base64,AAAA" }))); await assertFails(A().doc("floorPlans/pad-16").set(plan({ image: BAD_PHOTO }))); });
+await t("v4-plan", "admin: locationId ongelijk aan doc-id faalt", () => assertFails(A().doc("floorPlans/pad-17").set(plan())));
+await t("v4-plan", "admin: caption > 120 faalt", () => assertFails(A().doc("floorPlans/pad-16").set(plan({ caption: "x".repeat(121) }))));
+await t("v4-plan", "admin: extra veld faalt", () => assertFails(A().doc("floorPlans/pad-16").set(plan({ marks: {} }))));
+await t("v4-plan", "staff: get slaagt, list faalt", async () => { await seedDoc("floorPlans/pad-16", { ...plan(), updatedAt: TS.now() }); await assertSucceeds(S().doc("floorPlans/pad-16").get()); await assertFails(S().collection("floorPlans").get()); });
+await t("v4-plan", "staff: schrijven faalt", () => assertFails(S().doc("floorPlans/pad-16").set(plan())));
+await t("v4-plan", "reader en anoniem: lezen faalt", async () => { await seedDoc("floorPlans/pad-16", { ...plan(), updatedAt: TS.now() }); await assertFails(RD().doc("floorPlans/pad-16").get()); await assertFails(anonCtx().doc("floorPlans/pad-16").get()); });
+await t("v4-plan", "admin: settings/locations met plans slaagt", () => assertSucceeds(A().doc("settings/locations").set(locDoc({ plans: { "pad-16": 1764750000000 } }))));
+await t("v4-plan", "admin: plans geen map faalt", () => assertFails(A().doc("settings/locations").set(locDoc({ plans: ["pad-16"] }))));
+await t("v4-plan", "admin: locations zonder plans blijft werken", () => assertSucceeds(A().doc("settings/locations").set(locDoc())));
+
+// B1 + V7: claim na herverdelen
+await t("v4-claim", "admin: herverdelen met claim wissen slaagt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B", ...mwbClaim }); await assertSucceeds(A().doc("tasks/t-cl").update({ assigneeId: "emp-staff", assigneeName: "Staff", claimedBy: DEL(), claimedAt: DEL() })); });
+await t("v4-claim", "na herverdelen (claim gewist): nieuwe persoon pakt op", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-staff", assigneeName: "Staff" }); await assertSucceeds(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "oude claim van ander, ik ben toegewezen: oppakken slaagt (V7)", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-staff", assigneeName: "Staff", ...mwbClaim }); await assertSucceeds(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "claim van ander op Allen-taak overnemen faalt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "ALLEN", assigneeName: "Allen", ...mwbClaim }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "claim van de toegewezen persoon zelf overnemen faalt", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B", ...mwbClaim }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
+await t("v4-claim", "oude claimhouder (niet meer toegewezen) kan niet opnieuw claimen", async () => { await seedDoc("tasks/t-cl", { title: "X", description: "", status: "open", createdAt: iso(-1), photos: [], assigneeId: "emp-mwb", assigneeName: "Medewerker B" }); await assertFails(S().doc("tasks/t-cl").update(myClaim())); });
+
+// Inloggen (V10): standaard dicht; alleen in het login-A-bestand open.
+const lookupId = "a".repeat(64);
+const lookup = (over = {}) => ({ employeeId: "emp-mwa", pinVersion: 3, loginKey: "abcdefghjk", updatedAt: ST(), ...over });
+const access = (over = {}) => ({ sanitair: { code: "ABCDEFGH", rotatedAt: TS.now() }, tegels: { code: "HGFEDCBA", rotatedAt: TS.now() }, updatedAt: ST(), ...over });
+await t("v4-login", "admin: settings/loginAccess (codes per afdeling) schrijven + lezen slaagt", async () => { await assertSucceeds(A().doc("settings/loginAccess").set(access())); await assertSucceeds(A().doc("settings/loginAccess").get()); });
+await t("v4-login", "admin: alleen één afdeling slaagt", () => assertSucceeds(A().doc("settings/loginAccess").set({ tegels: { code: "HGFEDCBA", rotatedAt: TS.now() }, updatedAt: ST() })));
+await t("v4-login", "admin: code verkeerd formaat faalt", () => assertFails(A().doc("settings/loginAccess").set(access({ tegels: { code: "ABCDEFG1", rotatedAt: TS.now() } }))));
+await t("v4-login", "admin: zelfde code voor beide afdelingen faalt", () => assertFails(A().doc("settings/loginAccess").set(access({ tegels: { code: "ABCDEFGH", rotatedAt: TS.now() } }))));
+await t("v4-login", "admin: onbekende afdeling 'beide' faalt", () => assertFails(A().doc("settings/loginAccess").set(access({ beide: { code: "KKKKKKKK", rotatedAt: TS.now() } }))));
+await t("v4-login", "admin: extra veld in code faalt", () => assertFails(A().doc("settings/loginAccess").set(access({ sanitair: { code: "ABCDEFGH", rotatedAt: TS.now(), hash: "x" } }))));
+await t("v4-login", "staff/anoniem/reader: loginAccess lezen en schrijven faalt", async () => { await seedDoc("settings/loginAccess", { ...access(), updatedAt: TS.now() }); await assertFails(S().doc("settings/loginAccess").get()); await assertFails(anonCtx().doc("settings/loginAccess").get()); await assertFails(RD().doc("settings/loginAccess").get()); await assertFails(UN().doc("settings/loginAccess").get()); await assertFails(anonCtx().doc("settings/loginAccess").set(access())); });
+await t("v4-login", "admin: loginLookup schrijven slaagt", () => assertSucceeds(A().doc(`loginLookup/${lookupId}`).set(lookup())));
+await t("v4-login", "admin: pinVersion ongelijk aan medewerker faalt", () => assertFails(A().doc(`loginLookup/${lookupId}`).set(lookup({ pinVersion: 2 }))));
+await t("v4-login", "admin: onbekende medewerker faalt", () => assertFails(A().doc(`loginLookup/${lookupId}`).set(lookup({ employeeId: "emp-niemand" }))));
+await t("v4-login", "admin: naamveld faalt", () => assertFails(A().doc(`loginLookup/${lookupId}`).set(lookup({ name: "Medewerker A" }))));
+await t("v4-login", "admin: loginKey hoofdletters faalt", () => assertFails(A().doc(`loginLookup/${lookupId}`).set(lookup({ loginKey: "ABCDEFGHJK" }))));
+await t("v4-login", "admin: id geen sha256 faalt", async () => { await assertFails(A().doc("loginLookup/mwa").set(lookup())); await assertFails(A().doc(`loginLookup/${"A".repeat(64)}`).set(lookup())); });
+await t("v4-login", "admin: updatedAt geen servertijd faalt", () => assertFails(A().doc(`loginLookup/${lookupId}`).set(lookup({ updatedAt: TS.now() }))));
+await t("v4-login", "anoniem: get op exacte sleutel slaagt", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertSucceeds(anonCtx().doc(`loginLookup/${lookupId}`).get()); });
+await t("v4-login", "anoniem: get op ongeldige sleutel faalt", () => assertFails(anonCtx().doc("loginLookup/mwa").get()));
+await t("v4-login", "anoniem, staff en reader: list faalt (geen namenlijst)", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertFails(anonCtx().collection("loginLookup").get()); await assertFails(S().collection("loginLookup").get()); await assertFails(RD().collection("loginLookup").get()); await assertFails(anonCtx().collection("loginLookup").where("employeeId", "==", "emp-mwa").get()); });
+await t("v4-login", "niet ingelogd: get faalt", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertFails(UN().doc(`loginLookup/${lookupId}`).get()); });
+await t("v4-login", "staff/anoniem: schrijven en verwijderen faalt", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertFails(anonCtx().doc(`loginLookup/${"b".repeat(64)}`).set(lookup())); await assertFails(S().doc(`loginLookup/${lookupId}`).set(lookup())); await assertFails(anonCtx().doc(`loginLookup/${lookupId}`).delete()); });
+await t("v4-login", "admin: list en delete slaagt", async () => { await seedDoc(`loginLookup/${lookupId}`, { ...lookup(), updatedAt: TS.now() }); await assertSucceeds(A().collection("loginLookup").get()); await assertSucceeds(A().doc(`loginLookup/${lookupId}`).delete()); });
+await t("v4-ongewijzigd", "staff: settings/locations lezen blijft werken; maintenance voor iedereen", async () => { await assertSucceeds(S().doc("settings/locations").get()); await seedDoc("settings/maintenance", { enabled: false, updatedAt: TS.now() }); await assertSucceeds(UN().doc("settings/maintenance").get()); });
+
 await env.cleanup();
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

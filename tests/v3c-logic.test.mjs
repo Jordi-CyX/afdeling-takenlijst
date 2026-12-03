@@ -28,7 +28,7 @@ t("normalize: zonder taaktekst = null", L.normalizeBankQuestion({ text: "a" }), 
 t("normalize: controlevraag", L.normalizeBankQuestion({ text: "a", trigger: "nee", followUp: { text: "Voorraad?", trigger: "ja", taskText: "Bijvullen", x: 1 } }), { text: "a", trigger: "nee", followUp: { text: "Voorraad?", trigger: "ja", taskText: "Bijvullen" } });
 t("normalize: onvolledige controlevraag = null", L.normalizeBankQuestion({ text: "a", followUp: { text: "b" } }), null);
 t("normalize: keuzes (lege weg, id aangevuld)", L.normalizeBankQuestion({ text: "a", reasons: [{ label: "Vuil", taskText: "Schoon" }, { label: "", taskText: "x" }] }).reasons, [{ id: "keuze-1", label: "Vuil", taskText: "Schoon" }]);
-t("normalize: max 20 keuzes", L.normalizeBankQuestion({ text: "a", reasons: Array(25).fill({ id: "k", label: "a", taskText: "b" }) }).reasons.length, 20);
+t("normalize: max 10 keuzes (v4, B5)", L.normalizeBankQuestion({ text: "a", reasons: Array(25).fill({ id: "k", label: "a", taskText: "b" }) }).reasons.length, 10);
 t("normalize: lengtes afgekapt", [L.normalizeBankQuestion({ text: "x".repeat(300), taskText: "y".repeat(300) }).text.length, L.normalizeBankQuestion({ text: "x", taskText: "y".repeat(300) }).taskText.length], [200, 120]);
 t("bankPayload: alleen toegestane velden", Object.keys(L.bankPayload({ text: "a", trigger: "ja", taskText: "b", id: "q1", note: "x", answer: "ja" })).sort(), ["taskText", "text", "trigger"]);
 t("bankPayload: ongeldig = null", L.bankPayload({ text: "" }), null);

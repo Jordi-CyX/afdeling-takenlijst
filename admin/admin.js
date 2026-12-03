@@ -53,17 +53,21 @@ import {
   addCompletionDelete,
   addAdminCompletion,
   exportRawBackup,
+  allCompletions,
+  allAudits,
   taskMatchesAudit,
   sourceText,
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=30";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=30";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText } from "./v3b.js?v=30";
-import { initV3c } from "./v3c.js?v=30";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=30";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=30";
+} from "./v2.js?v=31";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=31";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=31";
+import { initV3c } from "./v3c.js?v=31";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=31";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME } from "./v4-logic.js?v=31";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=31";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=31";
 
 let isAdmin = false;
 let tasks = [];
@@ -179,9 +183,10 @@ function safeStatus(status) {
 }
 
 const SECTION_KEY = "zeiklijst-admin-section";
-const SECTIONS = ["dashboard", "audit", "audits", "beheer", "medewerkers", "medewerker", "taken", "controle", "workflow", "meldingen", "data"];
+const SECTIONS = ["dashboard", "database", "audit", "audits", "beheer", "medewerkers", "medewerker", "taken", "controle", "workflow", "meldingen", "data"];
 const SECTION_LABELS = {
   dashboard: "Dashboard",
+  database: "Database",
   audit: "Audit lopen",
   audits: "Audits",
   beheer: "Locaties",
@@ -271,18 +276,8 @@ function renderDashboardNav() {
 // Hoofdpagina's -> dashboard; medewerkerpagina -> Overzicht Medewerkers;
 // subweergaven (audit-vragen/controle, audit-details, vraag-editor, taakdetail) -> hun pagina.
 // De terugknop van de telefoon/browser doet hetzelfde via één "wacht"-item in de geschiedenis.
-const SECTION_PARENT = {
-  audit: "dashboard",
-  audits: "dashboard",
-  beheer: "dashboard",
-  medewerkers: "dashboard",
-  medewerker: "medewerkers",
-  taken: "dashboard",
-  controle: "dashboard",
-  workflow: "dashboard",
-  meldingen: "dashboard",
-  data: "dashboard"
-};
+// V4 punt 12: Data, Locaties, Audits, Controle en Workflow hangen onder het Database-dashboard.
+const SECTION_PARENT = Object.fromEntries(SECTIONS.filter((s) => s !== "dashboard").map((s) => [s, sectionParent(s)]));
 let historyGuard = false;
 let skipNextPop = false;
 
@@ -447,6 +442,7 @@ function startListeners() {
   listenersStarted = true;
   startV3aListeners();
   startV3bListeners();
+  startV4Listeners();
   // V3A: claim ("Ik pak deze op") naast de genormaliseerde taak (shared.js blijft ongewijzigd).
   listenCollection("tasks", (id, d) => ({ ...normalizeTask(id, d), claim: normalizeClaim(d) }), (list) => {
     rawTasks = list;
@@ -482,12 +478,14 @@ function startListeners() {
     staffAccounts = list;
     renderEmployees();
     renderEmployeeDashboard();
+    scheduleLoginSync();
   }, ignoreListenerError);
   listenCollection("startCodes", normalizeStartCodeDoc, (list) => {
     startCodes = list;
     renderEmployees();
     renderEmployeeDashboard();
     renderPinResets();
+    scheduleLoginSync();
   }, ignoreListenerError);
   listenCollection("pinResetRequests", normalizePinResetRequest, (list) => {
     pinResetRequests = list.slice().sort((a, b) => String(b.requestedAt || "").localeCompare(String(a.requestedAt || "")));
@@ -1131,11 +1129,29 @@ function setupUi() {
     confirmAction,
     safeWrite,
     onProfilesChange: () => {
+      scheduleLoginSync();
       renderEmployees();
       const emp = employees.find((e) => e.id === empDashId) || null;
       renderProfileCard(emp);
     }
   });
+  initV4({
+    dom,
+    showToast,
+    confirmAction,
+    safeWrite,
+    getTasks: () => tasks,
+    getAllEmployees: () => employees,
+    getStaffAccounts: () => staffAccounts,
+    getStartCodes: () => startCodes,
+    departmentOf: (id) => (profileFor(id) || {}).department || "",
+    employeeName: (id) => { const e = employees.find((x) => x.id === id); return e ? e.name : (id === "verwijderd" ? ANON_NAME : "medewerker"); },
+    allLocations,
+    activeLocations,
+    locationsAvailable
+  });
+  setupDatabasePage();
+  setupBulk();
   const clearFilters = document.getElementById("filters-clear");
   if (clearFilters) clearFilters.onclick = () => {
     taskFilters = defaultTaskFilters();
@@ -1185,6 +1201,7 @@ function isAppBusy() {
   if (loginFormBusy()) return true; // V3A: niet verversen terwijl het wachtwoord wordt getypt
   if (isV3aBusy()) return true; // onderhoudstekst nog niet opgeslagen
   if (isV3bBusy()) return true; // afdeling/adminknop nog niet opgeslagen
+  if (isV4Busy()) return true; // sluitchecklist wordt bewerkt of plattegrond wordt geüpload
   if (document.querySelector(".modal:not(.hidden), #app-dialog:not(.hidden), #image-lightbox:not(.hidden)")) return true;
   return isV2Busy();
 }
@@ -1707,8 +1724,9 @@ function showSection(name, persist = true, options = {}) {
     el.classList.toggle("hidden", el.dataset.section !== section);
   });
   document.getElementById("nav-current").textContent = SECTION_LABELS[section];
+  const menuSection = menuSectionFor(section);
   document.querySelectorAll("#nav-menu [data-section]").forEach((btn) => {
-    if (btn.dataset.section === section || (section === "medewerker" && btn.dataset.section === "medewerkers")) btn.setAttribute("aria-current", "page");
+    if (btn.dataset.section === menuSection) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
   closeNav();
@@ -1728,7 +1746,7 @@ function pendingCount() {
 
 function updateNavBadge() {
   const count = pendingCount();
-  ["nav-badge", "nav-controle-badge"].forEach((id) => {
+  ["nav-badge", "nav-controle-badge", "db-controle-badge"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.textContent = String(count);
@@ -1781,6 +1799,10 @@ function renderAll() {
   renderStaffCreated();
   renderReports();
   renderV2();
+  renderBeheerV4();
+  renderLoginCard();
+  applyTiles();
+  scheduleLoginSync();
   updateNavBadge();
   renderDashboardNav();
   updateBackLabels();
@@ -1912,7 +1934,20 @@ function renderReports() {
     list.innerHTML = '<p class="empty-state">Geen meldingen in deze filter.</p>';
     return;
   }
-  list.replaceChildren(...filtered.map((report) => {
+  // V4 punt 6: per status een kopje (inklapbaar).
+  const STATUS_LABEL = { nieuw: "Nieuw", in_behandeling: "In behandeling", opgelost: "Opgelost" };
+  const statusOf = (r) => (["nieuw", "in_behandeling", "opgelost"].includes(r.status) ? r.status : "nieuw");
+  const out = [];
+  for (const st of ["nieuw", "in_behandeling", "opgelost"]) {
+    const group = filtered.filter((r) => statusOf(r) === st);
+    if (!group.length) continue;
+    out.push(dom`<h3 data-fold-label="${STATUS_LABEL[st]}">${STATUS_LABEL[st]} (${group.length})</h3>`, ...group.map(reportItem));
+  }
+  list.replaceChildren(...out);
+}
+
+function reportItem(report) {
+  {
     const when = report.createdAt ? formatDateTime(report.createdAt) : "";
     const status = ["nieuw", "in_behandeling", "opgelost"].includes(report.status) ? report.status : "nieuw";
     const frag = dom`
@@ -1937,7 +1972,7 @@ function renderReports() {
     sel.onchange = () => updateReportStatus(report.id, sel.value);
     frag.querySelector("[data-delete-report]").onclick = () => deleteReport(report.id);
     return frag;
-  }));
+  }
 }
 
 async function updateReportStatus(id, status) {
@@ -2100,14 +2135,19 @@ function renderControle() {
     list.innerHTML = '<p class="empty-state">Geen pending taken. Alles is bij.</p>';
     return;
   }
-  list.replaceChildren(...pending.map((task) => dom`
+  // V4 punt 6: kopjes (inklapbaar, zelfde techniek als v3c): vandaag afgevinkt / eerder.
+  const today = localDateKey(new Date());
+  const isToday = (t) => { const d = t.doneAt ? new Date(t.doneAt) : null; return Boolean(d && !Number.isNaN(d.getTime()) && localDateKey(d) === today); };
+  const item = (task) => dom`
     <div class="controle-item">
       ${taskItem(task)}
       <div class="controle-actions">
         <button type="button" class="success" data-approve="${task.id}">Goedkeuren</button>
         <button type="button" class="secondary" data-reject="${task.id}">Afwijzen</button>
       </div>
-    </div>`));
+    </div>`;
+  const groups = [["Vandaag afgevinkt", pending.filter(isToday)], ["Eerder afgevinkt", pending.filter((t) => !isToday(t))]].filter(([, l]) => l.length);
+  list.replaceChildren(...groups.flatMap(([label, l]) => [dom`<h3 data-fold-label="${label}">${label} (${l.length})</h3>`, ...l.map(item)]));
   bindTaskItems(list);
   list.querySelectorAll("[data-approve]").forEach((btn) => {
     btn.onclick = (event) => {
@@ -2155,7 +2195,7 @@ function taskItem(task) {
           ${task.status === "open" ? claimLine(task, employees) : ""}
           ${task.status !== "open" && task.doneBy ? dom`<div class="task-done-by">Afgevinkt door ${task.doneBy}${task.doneAt ? `, ${formatDateTime(task.doneAt)}` : ""}</div>` : ""}
         </div>
-        <div class="badge-row">${task.urgent ? dom`<span class="badge urgent">Spoed</span>` : ""}${isRecurring(task) ? dom`<span class="badge recurring">Herhalend</span>` : ""}<span class="badge ${status}">${label}</span>${isOverdue(task) ? dom`<span class="badge overdue">Verstreken</span>` : ""}</div>
+        <div class="badge-row">${task.urgent ? dom`<span class="badge urgent">Spoed</span>` : ""}${urgentBadge(task)}${isRecurring(task) ? dom`<span class="badge recurring">Herhalend</span>` : ""}<span class="badge ${status}">${label}</span>${isOverdue(task) ? dom`<span class="badge overdue">Verstreken</span>` : ""}</div>
       </div>
       ${assigneeBanner(task)}
     </div>`;
@@ -2270,12 +2310,146 @@ function renderTasks() {
   const active = tasks
     .filter((task) => taskMatchesFilters(task, false))
     .sort(pathComparator());
+  visibleTaskIds = active.map((t) => t.id);
+  renderBulkBar();
   if (!active.length) {
     list.innerHTML = '<p class="empty-state">Geen taken die aan de filters voldoen.</p>';
     return;
   }
   list.replaceChildren(...active.map(taskItem));
-  bindTaskItems(list);
+  if (bulkMode) bindBulkItems(list);
+  else bindTaskItems(list);
+}
+
+// ---------- V4 punt 12: Database-dashboard (Data, Locaties, Audits, Controle, Workflow) ----------
+function setupDatabasePage() {
+  document.querySelectorAll("[data-db-go]").forEach((btn) => {
+    btn.onclick = () => showSection(btn.dataset.dbGo);
+  });
+}
+
+// ---------- V4 punt 2: bulkacties (selecteren -> afronden / toewijzen / verwijderen, met bevestiging) ----------
+let bulkMode = false;
+let bulkSelected = new Set();
+let visibleTaskIds = [];
+let bulkBusy = false;
+
+function setupBulk() {
+  const bar = document.getElementById("bulk-bar");
+  if (bar) renderBulkBar();
+}
+
+function bindBulkItems(container) {
+  container.querySelectorAll(".task-item").forEach((el) => {
+    const id = el.dataset.taskId;
+    el.classList.add("bulk-selectable");
+    el.classList.toggle("is-selected", bulkSelected.has(id));
+    el.setAttribute("aria-pressed", bulkSelected.has(id) ? "true" : "false");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "bulk-check";
+    box.checked = bulkSelected.has(id);
+    box.tabIndex = -1;
+    box.setAttribute("aria-hidden", "true");
+    el.prepend(box);
+    const toggle = () => {
+      if (bulkSelected.has(id)) bulkSelected.delete(id);
+      else bulkSelected.add(id);
+      el.classList.toggle("is-selected", bulkSelected.has(id));
+      el.setAttribute("aria-pressed", bulkSelected.has(id) ? "true" : "false");
+      box.checked = bulkSelected.has(id);
+      renderBulkBar();
+    };
+    el.addEventListener("click", (e) => { e.preventDefault(); toggle(); });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+}
+
+function renderBulkBar() {
+  const bar = document.getElementById("bulk-bar");
+  if (!bar) return;
+  // Geselecteerde taken die niet meer bestaan of niet meer zichtbaar zijn, vallen weg.
+  const visible = new Set(visibleTaskIds);
+  for (const id of [...bulkSelected]) if (!visible.has(id)) bulkSelected.delete(id);
+  if (!bulkMode) {
+    bar.replaceChildren(dom`<button type="button" class="secondary" data-bulk-start>Meerdere selecteren</button>`);
+  } else {
+    const n = bulkSelected.size;
+    bar.replaceChildren(dom`
+      <div class="bulk-panel" role="group" aria-label="Bulkacties">
+        <p class="bulk-count" role="status">${n === 1 ? "1 taak geselecteerd" : `${n} taken geselecteerd`}</p>
+        <div class="form-actions">
+          <button type="button" class="secondary" data-bulk-all>${n && n === visibleTaskIds.length ? "Niets selecteren" : "Alles selecteren"}</button>
+          <button type="button" class="success" data-bulk-finish data-disabled="${n && !bulkBusy ? "" : "1"}">Afronden</button>
+          <button type="button" class="danger" data-bulk-delete data-disabled="${n && !bulkBusy ? "" : "1"}">Verwijderen</button>
+        </div>
+        <div class="bulk-assign">
+          <label>Toewijzen aan <select data-bulk-assignee></select></label>
+          <button type="button" data-bulk-assign data-disabled="${n && !bulkBusy ? "" : "1"}">Toewijzen</button>
+        </div>
+        <button type="button" class="secondary" data-bulk-stop>Klaar met selecteren</button>
+      </div>`);
+    const sel = bar.querySelector("[data-bulk-assignee]");
+    setOptions(sel, [["ALLEN", "Allen"], ...activeEmployees().map((e) => [e.id, e.name])]);
+    bar.querySelectorAll('[data-disabled="1"]').forEach((el) => { el.disabled = true; });
+  }
+  const on = (s, fn) => { const el = bar.querySelector(s); if (el) el.onclick = fn; };
+  on("[data-bulk-start]", () => { bulkMode = true; bulkSelected = new Set(); openFold("takenlijst"); renderTasks(); });
+  on("[data-bulk-stop]", () => { bulkMode = false; bulkSelected = new Set(); renderTasks(); });
+  on("[data-bulk-all]", () => {
+    if (bulkSelected.size && bulkSelected.size === visibleTaskIds.length) bulkSelected = new Set();
+    else bulkSelected = new Set(visibleTaskIds);
+    renderTasks();
+  });
+  on("[data-bulk-finish]", () => runBulk("finish"));
+  on("[data-bulk-delete]", () => runBulk("delete"));
+  on("[data-bulk-assign]", () => runBulk("assign", assigneeFromSelect(bar.querySelector("[data-bulk-assignee]"))));
+}
+
+async function runBulk(action, assignee = null) {
+  if (bulkBusy) return;
+  const { ids, skipped } = bulkEligible(tasks, [...bulkSelected], action);
+  if (!ids.length) {
+    showToast(skipped ? "De geselecteerde taken zijn al afgerond." : "Selecteer eerst taken.");
+    return;
+  }
+  const extra = skipped ? ` ${skipped} al afgeronde ${skipped === 1 ? "taak wordt" : "taken worden"} overgeslagen.` : "";
+  const ok = await confirmAction(bulkConfirmText(action, ids.length, assignee ? assignee.assigneeName : "") + extra, {
+    title: action === "delete" ? "Taken verwijderen" : action === "finish" ? "Taken afronden" : "Taken toewijzen",
+    confirmText: action === "delete" ? "Verwijderen" : action === "finish" ? "Afronden" : "Toewijzen",
+    danger: action === "delete"
+  });
+  if (!ok) return;
+  bulkBusy = true;
+  renderBulkBar();
+  const now = new Date().toISOString();
+  const done = await safeWrite(async () => {
+    // Per taak maximaal 3 schrijfacties; 120 taken per batch blijft onder de limiet van 500.
+    for (const part of chunk(ids, 120)) {
+      const batch = writeBatch(db);
+      for (const id of part) {
+        const task = tasks.find((t) => t.id === id);
+        if (!task) continue;
+        if (action === "delete") {
+          batch.delete(doc(db, "tasks", id));
+          batch.delete(doc(db, "taskMeta", id));
+          addCompletionDelete(batch, id);
+        } else if (action === "finish") {
+          batch.update(doc(db, "tasks", id), { status: "afgerond", completedAt: now, pendingAt: deleteField(), pendingBy: deleteField(), pendingByEmployeeId: deleteField() });
+          if (task.status === "open") addAdminCompletion(batch, id);
+        } else if (action === "assign") {
+          batch.update(doc(db, "tasks", id), assignUpdate(assignee, deleteField()));
+        }
+      }
+      await batch.commit();
+    }
+  });
+  bulkBusy = false;
+  if (done) {
+    showToast(`${ids.length} ${ids.length === 1 ? "taak" : "taken"} ${action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
+    bulkSelected = new Set();
+  }
+  renderTasks();
 }
 
 function pathComparator() {
@@ -2353,7 +2527,13 @@ function renderEmployees() {
     list.innerHTML = '<p class="empty-state">Nog geen medewerkers. Vul de standaardlijst of voeg zelf namen toe.</p>';
     return;
   }
-  list.replaceChildren(...employees.map(employeeItem));
+  // V4 punt 6: kopjes Actief / Inactief (inklapbaar).
+  const act = employees.filter((e) => e.active);
+  const inact = employees.filter((e) => !e.active);
+  list.replaceChildren(
+    ...(act.length ? [dom`<h3 data-fold-label="Actieve medewerkers">Actieve medewerkers (${act.length})</h3>`, ...act.map(employeeItem)] : []),
+    ...(inact.length ? [dom`<h3 data-fold-label="Inactieve medewerkers">Inactieve medewerkers (${inact.length})</h3>`, ...inact.map(employeeItem)] : [])
+  );
 }
 
 function employeeItem(emp) {
@@ -2522,7 +2702,7 @@ async function toggleEmployee(id) {
   if (!emp) return;
   if (emp.active) {
     const confirmed = await confirmAction(
-      `${emp.name} deactiveren? Inloggen in de medewerkers-app wordt geblokkeerd en open startcodes vervallen.`,
+      `${emp.name} deactiveren? Als de medewerker online is, wordt hij of zij binnen enkele seconden uitgelogd. Open startcodes vervallen.`,
       { title: "Deactiveren", confirmText: "Deactiveren", danger: true }
     );
     if (!confirmed) return;
@@ -2534,6 +2714,8 @@ async function toggleEmployee(id) {
       for (const code of startCodes.filter((c) => c.employeeId === id && !c.used)) {
         batch.delete(doc(db, "startCodes", code.id));
       }
+      // V4: inloggen met naam en pincode direct uit voor deze medewerker (bij activeren zet de inloglijst het terug).
+      for (const lid of lookupIdsFor(id)) batch.delete(doc(db, "loginLookup", lid));
     }
     await batch.commit();
   });
@@ -2548,25 +2730,56 @@ async function removeEmployee(id) {
   const extra = own.length || ownTpl.length
     ? ` ${own.length} open ${own.length === 1 ? "taak" : "taken"}${ownTpl.length ? ` en ${ownTpl.length} ${ownTpl.length === 1 ? "herhaling" : "herhalingen"}` : ""} gaan naar Allen, zodat iedereen ze kan afvinken.`
     : "";
-  const ok = await confirmAction(`Medewerker ${emp.name} verwijderen? Bestaande taken blijven bewaard.${extra}`, { title: "Verwijderen", confirmText: "Verwijderen", danger: true });
+  // V4 (B3): ook inlog- en tellergegevens weg; de naam wordt "Oud-medewerker" in oude taken, afvinkers, meldingen en audits.
+  const ok = await confirmAction(`Medewerker ${emp.name} verwijderen?${extra} Inloggegevens, dagtellers en pincode-verzoeken van deze medewerker worden gewist en de naam wordt in oude taken, afvinkingen en meldingen vervangen door "${ANON_NAME}". Bestaande taken blijven bewaard.`, { title: "Verwijderen", confirmText: "Verwijderen", danger: true });
   if (!ok) return;
-  await safeWrite(async () => {
+  const done = await safeWrite(async () => {
     const refs = [...own.map((t) => doc(db, "tasks", t.id)), ...ownTpl.map((t) => doc(db, "recurring", t.id))];
-    for (let i = 0; i < refs.length; i += 400) {
+    const movedIds = new Set(own.map((t) => t.id));
+    for (const part of chunk(refs)) {
       const b = writeBatch(db);
-      for (const ref of refs.slice(i, i + 400)) b.update(ref, { assigneeId: "ALLEN", assigneeName: "Allen" });
+      for (const ref of part) b.update(ref, { assigneeId: "ALLEN", assigneeName: "Allen", ...(ref.path.startsWith("tasks/") ? { claimedBy: deleteField(), claimedAt: deleteField() } : {}) });
       await b.commit();
     }
-    const batch = writeBatch(db);
-    batch.delete(doc(db, "employees", id));
-    if (employeeDetails.has(id)) batch.delete(doc(db, "employeeDetails", id));
-    // V3B: afdeling/adminknop mee weg (alleen als er een profiel is: zonder nieuwe regels zou de batch anders falen).
-    if (profileBadgeText(id)) batch.delete(doc(db, "staffProfiles", id));
-    for (const code of startCodes.filter((c) => c.employeeId === id)) {
-      batch.delete(doc(db, "startCodes", code.id));
+    const plan = anonymizePlan(id, emp.name, {
+      // Taken die net naar Allen gingen, niet opnieuw een naam geven (en hun claim is al gewist).
+      tasks: rawTasks.map((t) => (movedIds.has(t.id) ? { ...t, assigneeId: "ALLEN", claimedBy: null } : { ...t, claimedBy: t.claim ? { employeeId: t.claim.employeeId, name: t.claim.name } : null })),
+      completions: allCompletions(),
+      reports,
+      audits: allAudits(),
+      closingChecks: await allClosingChecks()
+    });
+    for (const part of chunk(plan)) {
+      const b = writeBatch(db);
+      for (const op of part) b.update(doc(db, op.col, op.id), op.update);
+      await b.commit();
     }
-    await batch.commit();
+    const dels = [
+      doc(db, "employees", id),
+      ...(employeeDetails.has(id) ? [doc(db, "employeeDetails", id)] : []),
+      // V3B: afdeling/adminknop mee weg (alleen als er een profiel is: zonder nieuwe regels zou de batch anders falen).
+      ...(profileBadgeText(id) ? [doc(db, "staffProfiles", id)] : []),
+      ...startCodes.filter((c) => c.employeeId === id).map((c) => doc(db, "startCodes", c.id)),
+      ...staffAccounts.filter((a) => a.employeeId === id).map((a) => doc(db, "staffAccounts", a.id)),
+      doc(db, "staffDailyCounters", id),
+      ...matchingResetRequests(pinResetRequests, emp.name).map((r) => doc(db, "pinResetRequests", r.id)),
+      ...lookupIdsFor(id).map((lid) => doc(db, "loginLookup", lid))
+    ];
+    for (const part of chunk(dels)) {
+      const b = writeBatch(db);
+      for (const ref of part) b.delete(ref);
+      await b.commit();
+    }
   });
+  if (done) {
+    // Het Firebase-inlogaccount (Authentication) kan de app niet verwijderen; zonder staffAccount werkt het niet meer.
+    await showDialog({
+      title: "Medewerker verwijderd",
+      message: `${emp.name} is verwijderd. Het inlogaccount in Firebase Authentication kan de app niet verwijderen. Het werkt niet meer (de koppeling is weg), maar verwijder het voor de volledigheid in de Firebase-console: Authentication → Users, zoek op "emp-${id}-".`,
+      confirmText: "Begrepen",
+      cancelText: "Sluiten"
+    });
+  }
 }
 
 function openTask(id) {
@@ -2810,7 +3023,8 @@ async function reassignCurrentTask() {
   const task = tasks.find((item) => item.id === currentTaskId);
   if (!task) return;
   const assignee = assigneeFromSelect(document.getElementById("reassign-select"));
-  await safeWrite(() => updateDoc(doc(db, "tasks", currentTaskId), assignee));
+  // V4 (B1): herverdelen wist ook "Opgepakt door", zodat de nieuwe persoon de taak kan oppakken.
+  await safeWrite(() => updateDoc(doc(db, "tasks", currentTaskId), assignUpdate(assignee, deleteField())));
 }
 
 function oldCompletedTasks() {

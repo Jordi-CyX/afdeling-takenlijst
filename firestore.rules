@@ -45,8 +45,20 @@
 //   die zelf om de admin-login vraagt.
 // V3C (23-11-2026, admin v30) – zie zla-v3c-data-afspraak.md
 // - questionBank/{questionId} = {text 1-200, trigger "ja"|"nee", taskText? <= 120 | followUp? {text, trigger, taskText}
-//   | reasons? (lijst <= 20), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
+//   | reasons? (lijst <= 10 sinds v4, B5), createdAt?, updatedAt}: standaardvragen, alleen admin (lezen en schrijven).
 //   Alleen een uitbreiding: alle andere regels zijn gelijk aan v3b (a441a4c).
+// V4.0 (03-12-2026, admin v31 / ZL v24) – zie zla-v4-data-afspraak.md. Alleen uitbreidingen t.o.v. v3c (617f990):
+// - B5: questionBank valideert reasons[] per item ({id <= 40, label 1-60, taskText 1-120}), followUp.text 1-200 en precies
+//   één soort (taskText | followUp | reasons).
+// - closingChecklists/{scopeId} (sluitchecklist per pad of afdeling): admin schrijft; medewerkers en reader lezen.
+// - closingChecks/{date}_{scopeId} = {date, scopeId, items {itemId: {by, at}}, updatedAt}: medewerker vinkt per schrijfactie
+//   precies één item van vandaag aan (by = eigen employeeId, at = servertijd) of haalt alleen het eigen vinkje weg.
+// - floorPlans/{locationId}: plattegrond als data-URL (<= 600000 tekens) in Firestore; get voor medewerkers, list alleen admin.
+//   settings/locations krijgt optioneel plans {locationId: ms}.
+// - B1/V7: isClaimToggle laat de toegewezen persoon ook oppakken als een oude claim van een ander blijft hangen.
+// - Inloggen met afdelingscode + naam + pincode (Jordi 10:37, aanbeveling A, code per afdeling): settings/loginAccess
+//   (alleen admin) en loginLookup/{sha256} (get voor elke ingelogde/anonieme gebruiker op een exacte sleutel, geen list,
+//   geen naam in het doc; alleen admin schrijft).
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -397,7 +409,10 @@ service cloud.firestore {
         && (
           (
             resource.data.status == "open"
-            && currentClaimEmployeeId() in [null, staffEmployeeId()]
+            // V4 (B1, V7): ook als de claimhouder niet meer de toegewezen persoon is en de aanvrager dat wel is.
+            && (currentClaimEmployeeId() in [null, staffEmployeeId()]
+              || (resource.data.get("assigneeId", "") == staffEmployeeId()
+                && currentClaimEmployeeId() != resource.data.get("assigneeId", "")))
             && d.claimedBy == {"employeeId": staffEmployeeId(), "name": staffEmployee().name}
             && d.claimedAt == request.time
           )
@@ -455,7 +470,7 @@ service cloud.firestore {
     // De admin-app houdt items en labels gelijk (regels kunnen een lijst van maps niet doorlopen).
     function isValidLocationsDoc() {
       let d = request.resource.data;
-      return d.keys().hasOnly(["items", "labels", "departments", "updatedAt"])
+      return d.keys().hasOnly(["items", "labels", "departments", "plans", "updatedAt"])
         && d.keys().hasAll(["items", "labels", "updatedAt"])
         && d.items is list
         && d.items.size() >= 1
@@ -465,6 +480,8 @@ service cloud.firestore {
         && (!("departments" in d) || (d.departments is map
           && d.departments.size() <= 50
           && d.departments.values().toSet().hasOnly(["sanitair", "tegels", "beide"])))
+        // V4: index van plattegronden {locationId: updatedAt in ms}.
+        && (!("plans" in d) || (d.plans is map && d.plans.size() <= 50))
         && d.updatedAt == request.time;
     }
 
@@ -480,11 +497,13 @@ service cloud.firestore {
 
     match /settings/{docId} {
       // V3A: het onderhoudsdoc is voor iedereen leesbaar, ook vóór het inloggen.
-      allow get: if docId == "maintenance" || (docId == "locations" && (isAdmin() || isValidStaff()));
+      allow get: if docId == "maintenance" || (docId == "locations" && (isAdmin() || isValidStaff()))
+        || (docId == "loginAccess" && isAdmin());
       allow list, delete: if isAdmin();
       allow create, update: if isAdmin() && (
         (docId == "locations" && isValidLocationsDoc())
         || (docId == "maintenance" && isValidMaintenanceDoc())
+        || (docId == "loginAccess" && isValidLoginAccessDoc())
       );
     }
 
@@ -574,9 +593,33 @@ service cloud.firestore {
           && d.followUp.text is string && d.followUp.text.size() <= 200
           && d.followUp.trigger in ["ja", "nee"]
           && d.followUp.taskText is string && d.followUp.taskText.size() <= 120))
-        && (!("reasons" in d) || (d.reasons is list && d.reasons.size() >= 1 && d.reasons.size() <= 20))
+        && (!("reasons" in d) || (d.reasons is list && d.reasons.size() >= 1 && d.reasons.size() <= 10))
+        // V4 (B5): inhoud van reasons[] en followUp, en precies één soort vraag.
+        && bankKindCount(d) == 1
+        && (!("taskText" in d) || d.taskText.trim().size() >= 1)
+        && (!("followUp" in d) || (d.followUp.text.trim().size() >= 1 && d.followUp.taskText.trim().size() >= 1))
+        && (!("reasons" in d) || areValidReasons(d.reasons))
         && (!("createdAt" in d) || d.createdAt is timestamp)
         && d.updatedAt == request.time;
+    }
+
+    function bankKindCount(d) {
+      return (("taskText" in d) ? 1 : 0) + (("followUp" in d) ? 1 : 0) + (("reasons" in d) ? 1 : 0);
+    }
+
+    // Eén keuze: alleen id/label/taskText (geen map → hasOnly faalt → false).
+    function isValidReason(r) {
+      return r.keys().hasOnly(["id", "label", "taskText"])
+        && r.id is string && r.id.size() <= 40
+        && r.label is string && r.label.trim().size() >= 1 && r.label.size() <= 60
+        && r.taskText is string && r.taskText.trim().size() >= 1 && r.taskText.size() <= 120;
+    }
+
+    // V4: maximaal 10 keuzes per standaardvraag (Firestore begrenst het aantal expressies per verzoek;
+    // 10 volledig gecontroleerde keuzes past ruim, 20 niet). Elk item apart gecontroleerd.
+    function areValidReasons(l) {
+      return (l.size() <= 0 || isValidReason(l[0])) && (l.size() <= 1 || isValidReason(l[1])) && (l.size() <= 2 || isValidReason(l[2])) && (l.size() <= 3 || isValidReason(l[3])) && (l.size() <= 4 || isValidReason(l[4]))
+        && (l.size() <= 5 || isValidReason(l[5])) && (l.size() <= 6 || isValidReason(l[6])) && (l.size() <= 7 || isValidReason(l[7])) && (l.size() <= 8 || isValidReason(l[8])) && (l.size() <= 9 || isValidReason(l[9]));
     }
 
     match /questionBank/{questionId} {
@@ -883,6 +926,170 @@ service cloud.firestore {
       allow get: if isAdmin() || (isValidStaff() && staffEmployeeId() == employeeId);
       allow list, delete: if isAdmin();
       allow create, update: if isAdmin() || isValidCounterWrite(employeeId);
+    }
+
+    // ---------- V4.0: sluitchecklist (afgestemd met ZL, zl-v4-afstemming-zla.md V1-V3, V6) ----------
+    // Sjabloon closingChecklists/{scopeId}: scopeId = locationId (pad) of "sanitair"/"tegels" (afdeling).
+    function isClosingScope(scopeType, scopeId) {
+      return scopeId is string
+        && (
+          (scopeType == "pad" && isLocationIdFormat(scopeId) && !(scopeId in ["sanitair", "tegels"]))
+          || (scopeType == "afdeling" && scopeId in ["sanitair", "tegels"])
+        );
+    }
+
+    function closingChecklistPath(scopeId) {
+      return /databases/$(database)/documents/closingChecklists/$(scopeId);
+    }
+
+    function isValidClosingChecklist(scopeId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["scopeType", "scopeId", "title", "items", "itemIds", "active", "order", "updatedAt"])
+        && d.keys().hasAll(["scopeType", "scopeId", "title", "items", "itemIds", "active", "updatedAt"])
+        && d.scopeId == scopeId
+        && isClosingScope(d.scopeType, scopeId)
+        && d.title is string
+        && d.title.trim().size() >= 1
+        && d.title.size() <= 60
+        && d.items is list
+        && d.items.size() >= 1
+        && d.items.size() <= 30
+        && d.itemIds is list
+        && d.itemIds.size() == d.items.size()
+        && d.itemIds.toSet().size() == d.itemIds.size()
+        && d.active is bool
+        && (!("order" in d) || d.order is int)
+        && d.updatedAt == request.time;
+    }
+
+    match /closingChecklists/{scopeId} {
+      allow read: if isAdmin() || isValidStaff() || isReader();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidClosingChecklist(scopeId);
+    }
+
+    // Afvinken per dag: closingChecks/{date}_{scopeId} = {date, scopeId, items: {itemId: {by, at}}, updatedAt}.
+    // by = employeeId (geen naam). Medewerker: per schrijfactie precies één item, alleen voor vandaag.
+    function isClosingCheckBase(checkId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["date", "scopeId", "items", "updatedAt"])
+        && d.keys().hasAll(["date", "scopeId", "items", "updatedAt"])
+        && d.date is string
+        && d.date.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+        && d.scopeId is string
+        && d.scopeId.matches("^[a-z0-9-]{1,30}$")
+        && checkId == d.date + "_" + d.scopeId
+        && d.items is map
+        && d.items.size() <= 30
+        && d.updatedAt == request.time;
+    }
+
+    function ownClosingTick() {
+      return {"by": staffEmployeeId(), "at": request.time};
+    }
+
+    function isActiveChecklistItem(scopeId, itemId) {
+      return exists(closingChecklistPath(scopeId))
+        && get(closingChecklistPath(scopeId)).data.active == true
+        && itemId in get(closingChecklistPath(scopeId)).data.itemIds;
+    }
+
+    function isClosingCheckCreate(checkId) {
+      let d = request.resource.data;
+      return isClosingCheckBase(checkId)
+        && isNearToday(d.date, 0, 1)
+        && d.items.size() == 1
+        && isActiveChecklistItem(d.scopeId, d.items.keys()[0])
+        && d.items[d.items.keys()[0]] == ownClosingTick();
+    }
+
+    function isClosingCheckUpdate(checkId) {
+      let d = request.resource.data;
+      let old = resource.data;
+      let added = d.items.keys().removeAll(old.items.keys());
+      let removed = old.items.keys().removeAll(d.items.keys());
+      return isClosingCheckBase(checkId)
+        && isNearToday(d.date, 0, 1)
+        && d.diff(old).affectedKeys().hasOnly(["items", "updatedAt"])
+        && d.items.diff(old.items).affectedKeys().size() == 1
+        && (
+          (added.size() == 1 && isActiveChecklistItem(d.scopeId, added[0]) && d.items[added[0]] == ownClosingTick())
+          || (removed.size() == 1 && old.items[removed[0]].get("by", null) == staffEmployeeId())
+        );
+    }
+
+    // Lezen zonder datumgrens (alleen employeeIds en tijden; een query met where date >= ... blijft dan toegestaan).
+    match /closingChecks/{checkId} {
+      allow read: if isAdmin() || isValidStaff() || isReader();
+      allow delete: if isAdmin();
+      allow create: if (isAdmin() && isClosingCheckBase(checkId)) || (isValidStaff() && isClosingCheckCreate(checkId));
+      allow update: if (isAdmin() && isClosingCheckBase(checkId)) || (isValidStaff() && isClosingCheckUpdate(checkId));
+    }
+
+    // ---------- V4.0: plattegrond per pad (V4: data-URL in Firestore, Spark zonder Storage) ----------
+    // floorPlans/{locationId}; settings/locations.plans = {locationId: updatedAt-ms} is de index voor ZL.
+    function isValidFloorPlan(locationId) {
+      let d = request.resource.data;
+      return isLocationIdFormat(locationId)
+        && d.keys().hasOnly(["locationId", "image", "caption", "updatedAt"])
+        && d.keys().hasAll(["locationId", "image", "updatedAt"])
+        && d.locationId == locationId
+        && d.image is string
+        && d.image.size() <= 600000
+        && d.image.matches("^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
+        && (!("caption" in d) || (d.caption is string && d.caption.size() <= 120))
+        && d.updatedAt == request.time;
+    }
+
+    match /floorPlans/{locationId} {
+      allow get: if isAdmin() || isValidStaff();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidFloorPlan(locationId);
+    }
+
+    // ---------- V4.0: inloggen met afdelingscode + naam + pincode (Jordi 03-12 10:37: aanbeveling A, code per afdeling) ----------
+    // settings/loginAccess = {sanitair?: {code, rotatedAt}, tegels?: {code, rotatedAt}, updatedAt}: alleen admin.
+    // De admin-app heeft de code zelf nodig om loginLookup opnieuw te berekenen (hernoemen, reset), dus geen hash.
+    function isLoginCodeEntry(e) {
+      return e is map
+        && e.keys().hasOnly(["code", "rotatedAt"])
+        && e.keys().hasAll(["code", "rotatedAt"])
+        && e.code is string
+        && e.code.matches("^[A-HJKMNP-Z2-9]{8}$")
+        && e.rotatedAt is timestamp;
+    }
+
+    function isValidLoginAccessDoc() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["sanitair", "tegels", "updatedAt"])
+        && d.keys().hasAll(["updatedAt"])
+        && (!("sanitair" in d) || isLoginCodeEntry(d.sanitair))
+        && (!("tegels" in d) || isLoginCodeEntry(d.tegels))
+        && (!("sanitair" in d) || !("tegels" in d) || d.sanitair.code != d.tegels.code)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidLoginLookup(id) {
+      let d = request.resource.data;
+      return id.matches("^[0-9a-f]{64}$")
+        && d.keys().hasOnly(["employeeId", "pinVersion", "loginKey", "updatedAt"])
+        && d.keys().hasAll(["employeeId", "pinVersion", "loginKey", "updatedAt"])
+        && d.employeeId is string
+        && d.employeeId.size() <= 60
+        && exists(/databases/$(database)/documents/employees/$(d.employeeId))
+        && d.pinVersion is int
+        && d.pinVersion == employeePinVersion(employeeDoc(d.employeeId).data)
+        && d.loginKey is string
+        && d.loginKey.matches("^[a-hjkmnp-z2-9]{10}$")
+        && d.updatedAt == request.time;
+    }
+
+    // Alleen een exacte sleutel opvragen (sha256 van code + naam); geen lijst voor niet-admins, geen naam in het doc.
+    match /loginLookup/{id} {
+      allow get: if isSignedIn() && id.matches("^[0-9a-f]{64}$");
+      // list alleen voor de admin (opruimen van verweesde sleutels na hernoemen/vernieuwen); niemand anders kan lijsten.
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidLoginLookup(id);
     }
 
     function isValidPinResetCreate(requestId) {
