@@ -36,7 +36,6 @@ import {
   START_CODE_VALID_DAYS,
   formatDate,
   formatDateTime,
-  assigneeLabel,
   localDateKey,
   WEEKDAYS,
   SEED_EMPLOYEES,
@@ -64,14 +63,16 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=34";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=34";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=34";
-import { initV3c } from "./v3c.js?v=34";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=34";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, assignUpdate, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=34";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=34";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=34";
+} from "./v2.js?v=35";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=35";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=35";
+import { initV3c } from "./v3c.js?v=35";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=35";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=35";
+import { initV41, startV41, addAuthReminderFor } from "./v41.js?v=35";
+import { ASSIGNEE_FIELDS, withoutAssignee, workflowTotals } from "./v41-logic.js?v=35";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=35";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=35";
 
 let isAdmin = false;
 let tasks = [];
@@ -203,7 +204,7 @@ const SECTION_LABELS = {
   data: "Data"
 };
 let currentSection = "dashboard";
-let taskFilters = { q: "", status: "all", employee: "all", location: "all", recurring: "all", urgent: "all", audit: "all" };
+let taskFilters = { q: "", status: "all", location: "all", recurring: "all", urgent: "all", audit: "all" };
 let reports = [];
 let reportFilter = "all";
 let dialogResolve = null;
@@ -447,6 +448,7 @@ function startListeners() {
   startV3aListeners();
   startV3bListeners();
   startV4Listeners();
+  startV41(); // V4.1 punt 6 en 8
   // V3A: claim ("Ik pak deze op") naast de genormaliseerde taak (shared.js blijft ongewijzigd).
   listenCollection("tasks", (id, d) => ({ ...normalizeTask(id, d), claim: normalizeClaim(d) }), (list) => {
     rawTasks = list;
@@ -1058,11 +1060,6 @@ function setupUi() {
   const logoTitle = document.getElementById("logo-home-title");
   if (logoTitle) logoTitle.onclick = () => showSection("dashboard");
   setupHistory();
-  document.getElementById("filter-employee").onchange = (event) => {
-    taskFilters.employee = event.target.value;
-    renderTasks();
-    renderCompleted();
-  };
   document.getElementById("filter-location").onchange = (event) => {
     taskFilters.location = event.target.value;
     renderTasks();
@@ -1088,7 +1085,6 @@ function setupUi() {
     if (event.target.id === "image-lightbox") closeLightbox();
   };
   document.getElementById("cleanup-btn").onclick = cleanupOldCompleted;
-  document.getElementById("workflow-period").onchange = renderWorkflow;
   showAdminVersion();
   document.getElementById("add-task-form").onsubmit = submitTaskForm;
   document.getElementById("photos").onchange = updatePhotosChosen;
@@ -1099,7 +1095,6 @@ function setupUi() {
   document.getElementById("modal").onclick = (event) => {
     if (event.target.id === "modal") closeModal();
   };
-  document.getElementById("reassign-btn").onclick = reassignCurrentTask;
   const relocateBtn = document.getElementById("relocate-btn");
   if (relocateBtn) relocateBtn.onclick = relocateCurrentTask;
   document.getElementById("add-employee-form").onsubmit = addEmployee;
@@ -1127,6 +1122,7 @@ function setupUi() {
     confirmAction,
     safeWrite
   });
+  initV41({ dom, showToast, confirmAction, safeWrite });
   initV3b({
     dom,
     showToast,
@@ -1310,46 +1306,10 @@ function activeEmployees() {
   return employees.filter((e) => e.active);
 }
 
-// Toewijzing (eigenaar 12:20): één persoon of "Allen". Opslag voor Allen = assigneeId "ALLEN" + assigneeName "Allen".
-// Oude taken zonder persoon (assigneeId leeg/null/ontbreekt en geen naam) tonen en filteren we als Allen; geen migratie.
-function isAllenTask(task) {
-  if (!task) return false;
-  const name = String(task.assigneeName || "").trim();
-  if (task.assigneeId === "ALLEN" || name.toLowerCase() === "allen") return true;
-  return !task.assigneeId && !name;
+// V4.1 punt 2: toewijzen is weg. Oude assignee-velden worden bij elke bewerking van een taak/sjabloon gewist.
+function clearAssignee() {
+  return Object.fromEntries(ASSIGNEE_FIELDS.map((k) => [k, deleteField()]));
 }
-function adminAssigneeLabel(task) {
-  return isAllenTask(task) ? "Allen" : assigneeLabel(task);
-}
-// Waarde voor de keuzelijsten: zonder persoon = Allen.
-function assigneeSelectValue(item) {
-  return isAllenTask(item) ? "ALLEN" : (item.assigneeId || "ALLEN");
-}
-
-function fillAssigneeSelects() {
-  const options = [
-    ["ALLEN", "Allen"],
-    ...activeEmployees().map((e) => [e.id, e.name])
-  ];
-  const formSelect = document.getElementById("assignee-select");
-  const current = formSelect.value;
-  setOptions(formSelect, options);
-  if ([...formSelect.options].some((o) => o.value === current)) formSelect.value = current;
-  const reassign = document.getElementById("reassign-select");
-  if (reassign) {
-    const rec = reassign.value;
-    setOptions(reassign, options);
-    if ([...reassign.options].some((o) => o.value === rec)) reassign.value = rec;
-  }
-}
-
-function assigneeFromSelect(select) {
-  const id = select.value;
-  if (!id || id === "ALLEN") return { assigneeId: "ALLEN", assigneeName: "Allen" };
-  const emp = employees.find((e) => e.id === id);
-  return { assigneeId: id, assigneeName: emp ? emp.name : "" };
-}
-
 function selectedWeekdays() {
   return [...document.querySelectorAll("#weekday-picker input:checked")].map((input) => Number(input.value));
 }
@@ -1410,7 +1370,6 @@ async function submitTaskForm(event) {
     ? prevText
     : (editingItem && !prevId && prevText ? prevText : locationLabelById(locationId));
   const locFields = editingItem && locationId === prevId ? {} : { location, locationId };
-  const assignee = assigneeFromSelect(document.getElementById("assignee-select"));
   let photos = [];
   try {
     photos = await readCompressedPhotos(document.getElementById("photos").files);
@@ -1427,15 +1386,14 @@ async function submitTaskForm(event) {
       const payload = {
         title,
         description,
-        ...assignee,
         photos: nextPhotos,
         urgent
       };
-      assertDocSize({ ...serializeTask({ ...task, ...payload, location, locationId }), ...payload });
+      assertDocSize({ ...withoutAssignee(serializeTask({ ...task, ...payload, location, locationId })), ...payload });
       const dueDate = readDueDateInput();
       const ok = await safeWrite(async () => {
         const batch = writeBatch(db);
-        batch.update(doc(db, "tasks", editingTaskId), { ...payload, ...locFields, dueDate: deleteField() });
+        batch.update(doc(db, "tasks", editingTaskId), { ...payload, ...locFields, dueDate: deleteField(), ...clearAssignee() });
         if (dueDate) batch.set(doc(db, "taskMeta", editingTaskId), { dueDate });
         else batch.delete(doc(db, "taskMeta", editingTaskId));
         await batch.commit();
@@ -1459,23 +1417,23 @@ async function submitTaskForm(event) {
         location,
         locationId,
         urgent,
-        ...assignee,
         photos: photos.length ? photos : template.photos,
         recurrence
       });
+      for (const k of ASSIGNEE_FIELDS) delete payload[k];
       assertDocSize(payload);
+      const tplCleanup = clearAssignee();
       // B20 (v3a): de open instantie van vandaag (nog niet afgevinkt) krijgt de wijziging direct mee.
       const todayId = `${editingTemplateId}_${amsterdamDateKey(0)}`;
       const todayTask = rawTasks.find((t) => t.id === todayId && t.status === "open");
       const ok = await safeWrite(async () => {
         const batch = writeBatch(db);
-        batch.update(doc(db, "recurring", editingTemplateId), payload);
+        batch.update(doc(db, "recurring", editingTemplateId), { ...payload, ...tplCleanup });
         if (todayTask) {
           batch.update(doc(db, "tasks", todayId), {
             title: payload.title,
             description: payload.description,
-            assigneeId: payload.assigneeId || "",
-            assigneeName: payload.assigneeName || "",
+            ...clearAssignee(),
             location: payload.location || "",
             locationId: payload.locationId || "",
             urgent: payload.urgent === true,
@@ -1500,12 +1458,12 @@ async function submitTaskForm(event) {
         location,
         locationId,
         urgent,
-        ...assignee,
         photos,
         recurrence,
         paused: false,
         createdAt: new Date().toISOString()
       });
+      for (const k of ASSIGNEE_FIELDS) delete payload[k];
       assertDocSize(payload);
       const ok = await safeWrite(() => addDoc(collection(db, "recurring"), payload));
       if (ok) {
@@ -1521,11 +1479,11 @@ async function submitTaskForm(event) {
       location,
       locationId,
       urgent,
-      ...assignee,
       photos,
       status: "open",
       createdAt: new Date().toISOString()
     });
+    for (const k of ASSIGNEE_FIELDS) delete payload[k];
     delete payload.dueDate; // L1: streefdatum alleen in taskMeta
     assertDocSize(payload);
     const dueDate = readDueDateInput();
@@ -1601,7 +1559,6 @@ function startEditTask(id) {
   setLegacyLocationNote(task.locationId ? "" : (task.location || ""));
   document.getElementById("is-urgent").checked = Boolean(task.urgent);
   document.getElementById("description").value = task.description || "";
-  document.getElementById("assignee-select").value = assigneeSelectValue(task);
   document.getElementById("due-date").value = isValidDueDate(task.dueDate) ? task.dueDate : "";
   document.getElementById("is-recurring").checked = false;
   document.getElementById("is-recurring").disabled = true;
@@ -1630,7 +1587,6 @@ function startEditTemplate(id) {
   setLegacyLocationNote(template.locationId ? "" : (template.location || ""));
   document.getElementById("is-urgent").checked = Boolean(template.urgent);
   document.getElementById("description").value = template.description || "";
-  document.getElementById("assignee-select").value = assigneeSelectValue(template);
   document.getElementById("is-recurring").checked = true;
   document.getElementById("is-recurring").disabled = true;
   const recurrence = template.recurrence || {};
@@ -1818,7 +1774,6 @@ function updateNavBadge() {
 }
 
 function renderAll() {
-  fillAssigneeSelects();
   const locSel = document.getElementById("location-select");
   if (locSel && document.activeElement !== locSel) fillLocationSelect(locSel, locSel.value);
   fillTaskFilters();
@@ -1841,37 +1796,6 @@ function renderAll() {
   updateNavBadge();
   renderDashboardNav();
   updateBackLabels();
-}
-
-function currentWorkloadGroups() {
-  const groups = new Map();
-  const ensure = (key, label) => {
-    if (!groups.has(key)) groups.set(key, { key, label, open: 0, pending: 0 });
-    return groups.get(key);
-  };
-  ensure("ALLEN", "Allen");
-  for (const emp of employees.filter((e) => e.active)) {
-    ensure(emp.id || emp.name, emp.name || emp.id);
-  }
-  for (const task of tasks) {
-    if (task.status !== "open" && task.status !== "pending") continue;
-    let group;
-    if (isAllenTask(task)) group = ensure("ALLEN", "Allen");
-    else if (task.assigneeId && employees.some((e) => e.id === task.assigneeId)) {
-      const emp = employees.find((e) => e.id === task.assigneeId);
-      group = ensure(emp.id, emp.name || emp.id);
-    } else {
-      const ident = workflowGroup(task);
-      group = ensure(ident.key, ident.label);
-    }
-    if (task.status === "pending") group.pending += 1;
-    else group.open += 1;
-  }
-  return [...groups.values()].sort((a, b) => {
-    if (a.key === "ALLEN") return -1;
-    if (b.key === "ALLEN") return 1;
-    return a.label.localeCompare(b.label, "nl");
-  });
 }
 
 function renderDashboard() {
@@ -2012,7 +1936,8 @@ function reportItem(report) {
 
 async function updateReportStatus(id, status) {
   if (!["nieuw", "in_behandeling", "opgelost"].includes(status)) return;
-  await safeWrite(() => updateDoc(doc(db, "reports", id), { status }));
+  // V4.1 punt 6: resolvedAt = peildatum voor anonimiseren na 90 dagen.
+  await safeWrite(() => updateDoc(doc(db, "reports", id), { status, resolvedAt: status === "opgelost" ? serverTimestamp() : deleteField() }));
 }
 
 async function deleteReport(id) {
@@ -2041,123 +1966,26 @@ function closeLightbox() {
   if (box) box.classList.add("hidden");
 }
 
-function workflowGroup(task) {
-  if (isAllenTask(task)) return { key: "ALLEN", label: "Allen" };
-  const name = (task.assigneeName || "").trim();
-  return { key: name || task.assigneeId, label: name || task.assigneeId };
-}
-
-function periodStart(period) {
-  const now = new Date();
-  if (period === "week") {
-    const mondayOffset = (now.getDay() + 6) % 7;
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset);
-  }
-  if (period === "month") return new Date(now.getFullYear(), now.getMonth(), 1);
-  return null;
-}
-
-function inPeriod(value, start) {
-  if (!start) return true;
-  if (!value) return false;
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return false;
-  return date >= start;
-}
-
-function rejectionTimes(task) {
-  const times = [];
-  if (Array.isArray(task.rejections)) {
-    for (const item of task.rejections) {
-      const at = item && (item.at || item);
-      if (at) times.push(at);
-    }
-  }
-  if (!times.length && task.lastRejectedAt) times.push(task.lastRejectedAt);
-  return times;
-}
-
+// V4.1 punt 1: Workflow alleen als totaal (geen namen, geen afgerond-per-periode, geen periodekeuze).
 function renderWorkflow() {
   const list = document.getElementById("workflow-list");
   if (!list) return;
-  const period = document.getElementById("workflow-period").value || "all";
-  const start = periodStart(period);
-  const groups = new Map();
-  const ensure = (key, label) => {
-    if (!groups.has(key)) groups.set(key, { key, label, completed: 0, rejected: 0, open: 0, pending: 0 });
-    return groups.get(key);
-  };
-  ensure("ALLEN", "Allen");
-  for (const emp of employees.filter((e) => e.active)) {
-    ensure(emp.name || emp.id, emp.name || emp.id);
-  }
-  const tickers = new Map();
-  const ensureTicker = (name) => {
-    if (!tickers.has(name)) tickers.set(name, { name, pending: 0, completed: 0 });
-    return tickers.get(name);
-  };
-  for (const task of tasks) {
-    const group = ensure(workflowGroup(task).key, workflowGroup(task).label);
-    if (task.status === "open") group.open += 1;
-    if (task.status === "pending") group.pending += 1;
-    if (task.status === "afgerond" && inPeriod(task.completedAt, start)) group.completed += 1;
-    for (const at of rejectionTimes(task)) {
-      if (inPeriod(at, start)) group.rejected += 1;
-    }
-    const ticker = (task.doneBy || "").trim();
-    if (ticker) {
-      const entry = ensureTicker(ticker);
-      if (task.status === "pending") entry.pending += 1;
-      if (task.status === "afgerond" && inPeriod(task.completedAt, start)) entry.completed += 1;
-    }
-  }
-  const items = [...groups.values()].sort((a, b) => {
-    if (a.key === "ALLEN") return -1;
-    if (b.key === "ALLEN") return 1;
-    return a.label.localeCompare(b.label, "nl");
-  });
-  if (!items.length) {
-    list.innerHTML = '<p class="empty-state">Nog geen workflowgegevens.</p>';
-    return;
-  }
-  const tickerItems = [...tickers.values()].sort((a, b) => a.name.localeCompare(b.name, "nl"));
-  list.replaceChildren(...items.map((g) => dom`
-    <article class="workflow-card">
-      <h3>${g.label}</h3>
-      <div class="workflow-metrics wide">
+  const totals = workflowTotals(tasks);
+  list.replaceChildren(dom`
+    <article class="workflow-card" data-workflow-totals>
+      <h3>Totaal</h3>
+      <div class="workflow-metrics">
         <div class="workflow-metric">
-          <span class="value">${g.open}</span>
+          <span class="value" data-wf-open>${totals.open}</span>
           <span class="label">Open</span>
         </div>
         <div class="workflow-metric">
-          <span class="value">${g.pending}</span>
-          <span class="label">Pending</span>
-        </div>
-        <div class="workflow-metric">
-          <span class="value">${g.completed}</span>
-          <span class="label">Afgerond</span>
-        </div>
-        <div class="workflow-metric">
-          <span class="value">${g.rejected}</span>
-          <span class="label">Afgekeurd</span>
+          <span class="value" data-wf-pending>${totals.pending}</span>
+          <span class="label">Nu pending</span>
         </div>
       </div>
-    </article>`), tickerItems.length ? dom`
-    <h3 class="workflow-tickers">Afgevinkt door</h3>
-    ${tickerItems.map((g) => dom`
-      <article class="workflow-card">
-        <h3>${g.name}</h3>
-        <div class="workflow-metrics">
-          <div class="workflow-metric">
-            <span class="value">${g.pending}</span>
-            <span class="label">Nu pending</span>
-          </div>
-          <div class="workflow-metric">
-            <span class="value">${g.completed}</span>
-            <span class="label">Afgerond in periode</span>
-          </div>
-        </div>
-      </article>`)}` : "");
+      <p class="pin-meta">Alleen totalen; geen overzicht per medewerker.</p>
+    </article>`);
 }
 
 function renderControle() {
@@ -2213,12 +2041,6 @@ function locationLabel(item) {
   return dom`<div class="task-location">${location}${unlinked ? dom` <span class="loc-unlinked">(niet gekoppeld)</span>` : ""}</div>`;
 }
 
-function assigneeBanner(task) {
-  const name = (task.assigneeName || "").trim();
-  // Eigenaar 12:20: zonder persoon = Allen (geen "Niet toegewezen" meer).
-  return dom`<div class="task-assignee">${isAllenTask(task) ? "Allen" : name}</div>`;
-}
-
 function taskItem(task) {
   const status = safeStatus(task.status);
   const label = status === "open" ? "Open" : status === "pending" ? "Pending" : "Afgerond";
@@ -2236,7 +2058,6 @@ function taskItem(task) {
         </div>
         <div class="badge-row">${task.urgent ? dom`<span class="badge urgent">Spoed</span>` : ""}${urgentBadge(task)}${isRecurring(task) ? dom`<span class="badge recurring">Herhalend</span>` : ""}<span class="badge ${status}">${label}</span>${isOverdue(task) ? dom`<span class="badge overdue">Verstreken</span>` : ""}</div>
       </div>
-      ${assigneeBanner(task)}
     </div>`;
 }
 
@@ -2264,16 +2085,8 @@ function taskMatchesFilters(task, includeCompleted = false) {
   } else if (!includeCompleted && status !== "all" && task.status !== status) return false;
   const q = (taskFilters.q || "").trim().toLowerCase();
   if (q) {
-    const hay = `${task.title || ""} ${task.location || ""} ${task.description || ""} ${task.assigneeName || ""}`.toLowerCase();
+    const hay = `${task.title || ""} ${task.location || ""} ${task.description || ""}`.toLowerCase();
     if (!hay.includes(q)) return false;
-  }
-  const employee = taskFilters.employee || "all";
-  if (employee !== "all") {
-    if (employee === "ALLEN" || employee === "UNASSIGNED" || employee === "") {
-      if (!isAllenTask(task)) return false;
-    } else if (task.assigneeId !== employee && (task.assigneeName || "") !== employee) {
-      return false;
-    }
   }
   const location = taskFilters.location || "all";
   if (location !== "all") {
@@ -2291,18 +2104,6 @@ function taskMatchesFilters(task, includeCompleted = false) {
 }
 
 function fillTaskFilters() {
-  const empSelect = document.getElementById("filter-employee");
-  if (!empSelect) return;
-  const previous = taskFilters.employee || "all";
-  setOptions(empSelect, [
-    ["all", "Iedereen"],
-    ["ALLEN", "Allen"],
-    ...employees.filter((e) => e.active).map((e) => [e.id, e.name])
-  ]);
-  if ([...empSelect.options].some((o) => o.value === previous)) empSelect.value = previous;
-  else empSelect.value = "all";
-  taskFilters.employee = empSelect.value;
-
   const locSelect = document.getElementById("filter-location");
   const prevLoc = taskFilters.location || "all";
   const usedInactive = [...new Set(tasks.map((t) => t.locationId).filter((id) => id && !activeLocations().some((l) => l.id === id)))];
@@ -2336,8 +2137,6 @@ function syncFilterUi() {
     auditNote.classList.toggle("hidden", a === "all");
     document.getElementById("filter-audit-text").textContent = a === "any" ? "Alleen audit-taken" : "Alleen taken uit één audit";
   }
-  const empSelect = document.getElementById("filter-employee");
-  if (empSelect && [...empSelect.options].some((o) => o.value === taskFilters.employee)) empSelect.value = taskFilters.employee;
   const locSelect = document.getElementById("filter-location");
   if (locSelect && [...locSelect.options].some((o) => o.value === taskFilters.location)) locSelect.value = taskFilters.location;
 }
@@ -2423,14 +2222,8 @@ function renderBulkBar() {
           <button type="button" class="success" data-bulk-finish data-disabled="${n && !bulkBusy ? "" : "1"}">Afronden</button>
           <button type="button" class="danger" data-bulk-delete data-disabled="${n && !bulkBusy ? "" : "1"}">Verwijderen</button>
         </div>
-        <div class="bulk-assign">
-          <label>Toewijzen aan <select data-bulk-assignee></select></label>
-          <button type="button" data-bulk-assign data-disabled="${n && !bulkBusy ? "" : "1"}">Toewijzen</button>
-        </div>
         <button type="button" class="secondary" data-bulk-stop>Klaar met selecteren</button>
       </div>`);
-    const sel = bar.querySelector("[data-bulk-assignee]");
-    setOptions(sel, [["ALLEN", "Allen"], ...activeEmployees().map((e) => [e.id, e.name])]);
     bar.querySelectorAll('[data-disabled="1"]').forEach((el) => { el.disabled = true; });
   }
   const on = (s, fn) => { const el = bar.querySelector(s); if (el) el.onclick = fn; };
@@ -2444,10 +2237,9 @@ function renderBulkBar() {
   on("[data-bulk-approve]", () => runBulk("approve"));
   on("[data-bulk-finish]", () => runBulk("finish"));
   on("[data-bulk-delete]", () => runBulk("delete"));
-  on("[data-bulk-assign]", () => runBulk("assign", assigneeFromSelect(bar.querySelector("[data-bulk-assignee]"))));
 }
 
-async function runBulk(action, assignee = null) {
+async function runBulk(action) {
   if (bulkBusy) return;
   const { ids, skipped } = action === "approve" ? approveEligible(tasks, [...bulkSelected]) : bulkEligible(tasks, [...bulkSelected], action);
   if (!ids.length) {
@@ -2457,10 +2249,10 @@ async function runBulk(action, assignee = null) {
   const extra = action === "approve"
     ? (skipped ? ` ${skipped} ${skipped === 1 ? "taak is" : "taken zijn"} niet pending en ${skipped === 1 ? "wordt" : "worden"} overgeslagen.` : "")
     : (skipped ? ` ${skipped} al afgeronde ${skipped === 1 ? "taak wordt" : "taken worden"} overgeslagen.` : "");
-  const message = action === "approve" ? approveConfirmText(ids.length) + extra : bulkConfirmText(action, ids.length, assignee ? assignee.assigneeName : "") + extra;
+  const message = action === "approve" ? approveConfirmText(ids.length) + extra : bulkConfirmText(action, ids.length) + extra;
   const ok = await confirmAction(message, {
     title: action === "approve" ? "Goedkeuren" : action === "delete" ? "Taken verwijderen" : action === "finish" ? "Taken afronden" : "Taken toewijzen",
-    confirmText: action === "approve" ? "Goedkeuren" : action === "delete" ? "Verwijderen" : action === "finish" ? "Afronden" : "Toewijzen",
+    confirmText: action === "approve" ? "Goedkeuren" : action === "delete" ? "Verwijderen" : "Afronden",
     danger: action === "approve" || action === "delete"
   });
   if (!ok) return;
@@ -2484,7 +2276,7 @@ async function runBulk(action, assignee = null) {
       await commitRemovals(ids, { gone: false, chunkSize: 80 });
       return;
     }
-    // Afronden/toewijzen: tot 2 schrijfacties per taak; 120 blijft onder 500.
+    // Afronden: tot 2 schrijfacties per taak; 120 blijft onder 500.
     for (const part of chunk(ids, 120)) {
       const batch = writeBatch(db);
       for (const id of part) {
@@ -2493,8 +2285,6 @@ async function runBulk(action, assignee = null) {
         if (action === "finish") {
           batch.update(doc(db, "tasks", id), { status: "afgerond", completedAt: now, pendingAt: deleteField(), pendingBy: deleteField(), pendingByEmployeeId: deleteField() });
           if (task.status === "open") addAdminCompletion(batch, id);
-        } else if (action === "assign") {
-          batch.update(doc(db, "tasks", id), assignUpdate(assignee, deleteField()));
         }
       }
       await batch.commit();
@@ -2503,7 +2293,7 @@ async function runBulk(action, assignee = null) {
   bulkBusy = false;
   if (done) {
     const n = action === "approve" ? workIds.length : ids.length;
-    showToast(`${n} ${n === 1 ? "taak" : "taken"} ${action === "approve" ? "goedgekeurd en verwijderd" : action === "delete" ? "verwijderd" : action === "finish" ? "afgerond" : "toegewezen"}.`, "ok");
+    showToast(`${n} ${n === 1 ? "taak" : "taken"} ${action === "approve" ? "goedgekeurd en verwijderd" : action === "delete" ? "verwijderd" : "afgerond"}.`, "ok");
     bulkSelected = new Set();
   }
   renderTasks();
@@ -2550,10 +2340,7 @@ function renderTemplates() {
         <div>
           <div class="task-title">${template.title}</div>
           ${locationLabel(template)}
-          <div class="task-meta">
-            ${adminAssigneeLabel(template)}
-            · ${describeRecurrence(template)}
-          </div>
+          <div class="task-meta">${describeRecurrence(template)}</div>
         </div>
         <div class="badge-row">
           ${template.urgent ? dom`<span class="badge urgent">Spoed</span>` : ""}
@@ -2744,18 +2531,9 @@ async function renameEmployee(id) {
     for (const code of startCodes.filter((c) => c.employeeId === id && !c.used)) {
       await add(doc(db, "startCodes", code.id), { name });
     }
-    for (const task of tasks) {
-      if (task.assigneeId !== id) continue;
-      if (task.status !== "open" && task.status !== "pending") continue;
-      await add(doc(db, "tasks", task.id), { assigneeName: name });
-    }
-    for (const template of templates) {
-      if (template.assigneeId !== id) continue;
-      await add(doc(db, "recurring", template.id), { assigneeName: name });
-    }
     if (count) await batch.commit();
   });
-  if (ok) showToast("Naam bijgewerkt op medewerker, open taken en herhalingen.", "ok");
+  if (ok) showToast("Naam bijgewerkt.", "ok");
 }
 
 async function toggleEmployee(id) {
@@ -2785,31 +2563,27 @@ async function toggleEmployee(id) {
 async function removeEmployee(id) {
   const emp = employees.find((e) => e.id === id);
   if (!emp) return;
-  // B22 (v3a): open/afgevinkte taken van deze medewerker vrijgeven aan Allen (anders kan niemand ze afvinken).
-  const own = tasks.filter((t) => t.assigneeId === id && (t.status === "open" || t.status === "pending"));
+  // V4.1 punt 2: toewijzen bestaat niet meer; oude toewijzingen aan deze medewerker worden gewist (taak blijft voor iedereen).
+  const own = rawTasks.filter((t) => t.assigneeId === id);
   const ownTpl = templates.filter((t) => t.assigneeId === id);
-  const extra = own.length || ownTpl.length
-    ? ` ${own.length} open ${own.length === 1 ? "taak" : "taken"}${ownTpl.length ? ` en ${ownTpl.length} ${ownTpl.length === 1 ? "herhaling" : "herhalingen"}` : ""} gaan naar Allen, zodat iedereen ze kan afvinken.`
-    : "";
+  const extra = own.length || ownTpl.length ? " Oude toewijzingen aan deze medewerker worden gewist." : "";
   // V4 (B3): ook inlog- en tellergegevens weg; de naam wordt "Oud-medewerker" in oude taken, afvinkers, meldingen en audits.
   const ok = await confirmAction(`Medewerker ${emp.name} verwijderen?${extra} Inloggegevens, dagtellers en pincode-verzoeken van deze medewerker worden gewist en de naam wordt in oude taken, afvinkingen en meldingen vervangen door "${ANON_NAME}". Bestaande taken blijven bewaard.`, { title: "Verwijderen", confirmText: "Verwijderen", danger: true });
   if (!ok) return;
   const done = await safeWrite(async () => {
     const refs = [...own.map((t) => doc(db, "tasks", t.id)), ...ownTpl.map((t) => doc(db, "recurring", t.id))];
-    const movedIds = new Set(own.map((t) => t.id));
     for (const part of chunk(refs)) {
       const b = writeBatch(db);
-      for (const ref of part) b.update(ref, { assigneeId: "ALLEN", assigneeName: "Allen", ...(ref.path.startsWith("tasks/") ? { claimedBy: deleteField(), claimedAt: deleteField() } : {}) });
+      for (const ref of part) b.update(ref, clearAssignee());
       await b.commit();
     }
     const plan = anonymizePlan(id, emp.name, {
-      // Taken die net naar Allen gingen, niet opnieuw een naam geven (en hun claim is al gewist).
-      tasks: rawTasks.map((t) => (movedIds.has(t.id) ? { ...t, assigneeId: "ALLEN", claimedBy: null } : { ...t, claimedBy: t.claim ? { employeeId: t.claim.employeeId, name: t.claim.name } : null })),
+      tasks: rawTasks.map((t) => ({ ...withoutAssignee(t), claimedBy: t.claim ? { employeeId: t.claim.employeeId, name: t.claim.name } : null })),
       completions: allCompletions(),
       reports,
       audits: allAudits(),
       closingChecks: await allClosingChecks()
-    });
+    }, { ts: serverTimestamp() });
     for (const part of chunk(plan)) {
       const b = writeBatch(db);
       for (const op of part) b.update(doc(db, op.col, op.id), op.update);
@@ -2834,9 +2608,11 @@ async function removeEmployee(id) {
   });
   if (done) {
     // Het Firebase-inlogaccount (Authentication) kan de app niet verwijderen; zonder staffAccount werkt het niet meer.
+    // V4.1 punt 8: blijvende herinnering bij Medewerkers (alleen het id, op dit toestel) tot "Gedaan".
+    addAuthReminderFor(id);
     await showDialog({
       title: "Medewerker verwijderd",
-      message: `${emp.name} is verwijderd. Het inlogaccount in Firebase Authentication kan de app niet verwijderen. Het werkt niet meer (de koppeling is weg), maar verwijder het voor de volledigheid in de Firebase-console: Authentication → Users, zoek op "emp-${id}-".`,
+      message: `${emp.name} is verwijderd. Het inlogaccount in Firebase Authentication kan de app niet verwijderen. Het werkt niet meer (de koppeling is weg), maar verwijder het voor de volledigheid in de Firebase-console: Authentication → Users, zoek op "emp-${id}-". Deze herinnering blijft bij Medewerkers staan tot je op Gedaan tikt.`,
       confirmText: "Begrepen",
       cancelText: "Sluiten"
     });
@@ -2854,7 +2630,6 @@ function openTask(id) {
   locationEl.classList.toggle("hidden", !location);
   const relocate = document.getElementById("relocate-select");
   if (relocate) fillLocationSelect(relocate, task.locationId || "", { placeholder: task.location && !task.locationId ? `Niet gekoppeld (${task.location})` : "Kies een locatie" });
-  document.getElementById("modal-assignee").textContent = "Toegewezen aan: " + adminAssigneeLabel(task);
   const status = safeStatus(task.status);
   const statusBadges = [dom`<span class="badge ${status}">${status === "open" ? "Open" : status === "pending" ? "Pending" : "Afgerond"}</span>`];
   if (task.urgent) statusBadges.unshift(dom`<span class="badge urgent">Spoed</span>`);
@@ -2890,8 +2665,6 @@ function openTask(id) {
     .map((src) => safePhotoImg(src, { alt: "Foto bij taak" }))
     .filter(Boolean);
   document.getElementById("modal-photos").replaceChildren(...photos);
-  fillAssigneeSelects();
-  document.getElementById("reassign-select").value = assigneeSelectValue(task);
 
   const actions = document.getElementById("modal-actions");
   actions.innerHTML = "";
@@ -3154,15 +2927,6 @@ async function relocateCurrentTask() {
   if (await safeWrite(() => updateDoc(doc(db, "tasks", currentTaskId), update))) showToast("Locatie opgeslagen.", "ok");
 }
 
-async function reassignCurrentTask() {
-  if (!currentTaskId) return;
-  const task = tasks.find((item) => item.id === currentTaskId);
-  if (!task) return;
-  const assignee = assigneeFromSelect(document.getElementById("reassign-select"));
-  // V4 (B1): herverdelen wist ook "Opgepakt door", zodat de nieuwe persoon de taak kan oppakken.
-  await safeWrite(() => updateDoc(doc(db, "tasks", currentTaskId), assignUpdate(assignee, deleteField())));
-}
-
 function oldCompletedTasks() {
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
   return tasks.filter((task) => {
@@ -3327,9 +3091,6 @@ function renderEmpDashStatus(emp) {
   if (status.valid) pinText = "Pincode ingesteld met startcode";
   else if (open) pinText = "Wacht op pincode met startcode";
   else if (status.stale) pinText = "Oude of verlopen inlog: werkt niet meer, nieuwe startcode nodig";
-  const assigned = tasks.filter((t) => t.assigneeId === emp.id);
-  const openCount = assigned.filter((t) => t.status === "open").length;
-  const pendingCountEmp = assigned.filter((t) => t.status === "pending").length;
   const today = Math.floor((Date.now() + 3600000) / 86400000);
   const counter = staffCounters.get(emp.id);
   const usedToday = counter && counter.day === today ? counter : { tasks: 0, reports: 0 };
@@ -3341,7 +3102,6 @@ function renderEmpDashStatus(emp) {
     <ul class="emp-dash-facts">
       <li><strong>Inloggen:</strong> ${pinText}</li>
       ${open ? dom`<li><strong>Open startcode:</strong> geldig tot ${formatDateTime(open.expiresAt)}</li>` : ""}
-      <li><strong>Taken:</strong> ${openCount} open · ${pendingCountEmp} pending</li>
       <li><strong>Vandaag verstuurd:</strong> ${usedToday.tasks}/10 eigen taken · ${usedToday.reports}/5 meldingen</li>
     </ul>
     ${emp.active ? "" : dom`<p class="employee-code muted">Inactief: inloggen geblokkeerd, geen startcode mogelijk. Activeer eerst.</p>`}
@@ -3350,7 +3110,6 @@ function renderEmpDashStatus(emp) {
       ${emp.active && status.valid ? dom`<button type="button" class="danger" data-act="code">Pincode resetten (nieuwe startcode)</button>` : ""}
       ${open ? dom`<button type="button" class="secondary" data-act="show-code">Code tonen</button>` : ""}
       ${open ? dom`<button type="button" class="secondary" data-act="delete-code">Code verwijderen</button>` : ""}
-      <button type="button" class="secondary" data-act="tasks">Taken bekijken</button>
       <button type="button" class="secondary" data-act="rename">Hernoemen</button>
       <button type="button" class="secondary" data-act="toggle">${emp.active ? "Deactiveren" : "Activeren"}</button>
     </div>
@@ -3364,7 +3123,6 @@ function renderEmpDashStatus(emp) {
   on("code", () => issueStartCode(emp.id));
   on("show-code", () => open && showStartCode({ name: emp.name, code: open.id, expiresAt: open.expiresAt }));
   on("delete-code", () => open && deleteStartCode(open.id));
-  on("tasks", () => showSection("taken", true, { filters: { employee: emp.id, status: "all" } }));
   on("rename", () => renameEmployee(emp.id));
   on("toggle", () => toggleEmployee(emp.id));
 }

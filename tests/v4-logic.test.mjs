@@ -26,8 +26,7 @@ t("bulk: afronden slaat afgeronde over", eq(L.bulkEligible(tasks, ["a", "b", "c"
 t("bulk: verwijderen mag alles", L.bulkEligible(tasks, ["a", "b"], "delete").ids.length === 2);
 t("bulk: bevestigtekst noemt aantal", /3 taken/.test(L.bulkConfirmText("delete", 3)) && /1 taak/.test(L.bulkConfirmText("finish", 1)));
 const DEL = Symbol("del");
-const au = L.assignUpdate({ assigneeId: "ALLEN", assigneeName: "Allen" }, DEL);
-t("B1: toewijzen wist claimedBy en claimedAt", au.claimedBy === DEL && au.claimedAt === DEL && au.assigneeId === "ALLEN");
+t("v4.1 punt 2: assignUpdate bestaat niet meer, bevestigtekst kent geen toewijzen", typeof L.assignUpdate === "undefined" && L.bulkConfirmText("assign", 2) === "");
 t("chunk: 900 → 400/400/100", eq(L.chunk(Array.from({ length: 900 }, (_, i) => i)).map((c) => c.length), [400, 400, 100]));
 
 // Punt 8 (B3)
@@ -37,12 +36,13 @@ const plan = L.anonymizePlan("e1", "Medewerker A", {
   reports: [{ id: "r1", employeeId: "e1", employeeName: "Medewerker A" }],
   audits: [{ id: "a1", ranBy: "medewerker a" }, { id: "a2", ranBy: "Medewerker B" }],
   closingChecks: [{ id: "2026-12-03_pad-1", items: { x: { by: "e1" }, y: { by: "e2" } } }]
-});
+}, { ts: "TS" });
 const byId = Object.fromEntries(plan.map((o) => [`${o.col}/${o.id}`, o.update]));
-t("B3: taak toegewezen → Oud-medewerker", byId["tasks/t1"] && byId["tasks/t1"].assigneeName === L.ANON_NAME);
+t("v4.1: geen assigneeName meer in het plan (toewijzen is weg)", !byId["tasks/t1"] && plan.every((o) => !("assigneeName" in o.update)));
 t("B3: aangemaakt door + claim → anoniem", byId["tasks/t2"] && byId["tasks/t2"].createdByName === L.ANON_NAME && byId["tasks/t2"]["claimedBy.name"] === L.ANON_NAME);
 t("B3: andere taken/medewerkers ongemoeid", !byId["tasks/t3"] && !byId["taskCompletions/c2"] && !byId["audits/a2"]);
-t("B3: afvinking, melding, audit, sluitcheck", byId["taskCompletions/c1"].name === L.ANON_NAME && byId["reports/r1"].employeeName === L.ANON_NAME && byId["audits/a1"].ranBy === L.ANON_NAME && eq(byId["closingChecks/2026-12-03_pad-1"], { "items.x.by": L.ANON_ID }));
+t("B3: afvinking, melding, audit, sluitcheck", byId["taskCompletions/c1"].name === L.ANON_NAME && byId["reports/r1"].employeeName === L.ANON_NAME && byId["audits/a1"].ranBy === L.ANON_NAME && eq(byId["closingChecks/2026-12-03_pad-1"], { "items.x.by": L.ANON_ID, updatedAt: "TS" }));
+t("v4.1 fix: sluitcheck-anonimiseren zet updatedAt (regels eisen updatedAt == request.time)", "updatedAt" in byId["closingChecks/2026-12-03_pad-1"]);
 t("B3: resetverzoeken op naam", L.matchingResetRequests([{ id: "1", name: "medewerker a " }, { id: "2", name: "Medewerker B" }], "Medewerker A").map((r) => r.id).join() === "1");
 
 // Punt 3

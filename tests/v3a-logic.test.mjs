@@ -29,7 +29,8 @@ t("sorteren: gelijke taken -> nieuwste eerst", [{ id: "a", createdAt: "2026-11-0
 // B1 filters
 t("standaardfilters: 0 actief", L.activeFilterCount(L.defaultTaskFilters()), 0);
 t("doorklik zet alleen het doelfilter", L.activeFilterCount({ ...L.defaultTaskFilters(), audit: "any" }), 1);
-t("oude filters + zoekterm tellen", L.activeFilterCount({ q: "lamp", employee: "emp-1", status: "open" }), 3);
+t("oude filters + zoekterm tellen", L.activeFilterCount({ q: "lamp", location: "pad-16", status: "open" }), 3);
+t("v4.1: standaardfilters zonder medewerker", "employee" in L.defaultTaskFilters(), false);
 t("lege zoekterm met spaties telt niet", L.activeFilterCount({ q: "  " }), 0);
 
 // Claim + naam (B19)
@@ -68,8 +69,8 @@ t("compareRows: dalend gemarkeerd", cr.rows.map((r) => r.declining), [true, fals
 t("compareRows: totaal", cr.total.pcts, [87, 80, 80]);
 t("compareRows: één vorige → null aangevuld", L.compareRows({ sections: [{ locationId: "a", sc: { good: 1, total: 2 } }] }, [{ sections: [{ locationId: "a", sc: { good: 2, total: 2 } }] }], sc).rows[0].pcts, [null, 100, 50]);
 const emps = [{ id: "e1", name: "Anna" }];
-t("cleanCustomTask: persoon en spoed", (({ id, ...r }) => r)(L.cleanCustomTask({ text: " Lamp ", assigneeId: "e1", urgent: 1, dueDate: "2026-11-30" }, emps).task), { text: "Lamp", assigneeId: "e1", assigneeName: "Anna", urgent: true, dueDate: "2026-11-30" });
-t("cleanCustomTask: onbekende persoon → Allen", L.cleanCustomTask({ text: "x", assigneeId: "zz" }, emps).task.assigneeId, "ALLEN");
+t("cleanCustomTask: v4.1 geen persoon, wel spoed", (({ id, ...r }) => r)(L.cleanCustomTask({ text: " Lamp ", assigneeId: "e1", urgent: 1, dueDate: "2026-11-30" }, emps).task), { text: "Lamp", urgent: true, dueDate: "2026-11-30" });
+t("cleanCustomTask: v4.1 geen assignee-velden", "assigneeId" in L.cleanCustomTask({ text: "x", assigneeId: "zz" }, emps).task, false);
 t("cleanCustomTask: lege tekst faalt", L.cleanCustomTask({ text: " " }, emps).error, "Vul de omschrijving in.");
 t("cleanCustomTask: foute datum faalt", L.cleanCustomTask({ text: "x", dueDate: "30-11" }, emps).error, "Ongeldige streefdatum.");
 t("customTaskTitle: label + eerste regel, max 120", L.customTaskTitle("Pad 16", "Lamp\nmeer") + "|" + L.customTaskTitle("P", "x".repeat(200)).length, "Pad 16 - Lamp|120");

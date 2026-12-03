@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="UTF-8"><title>v4.1 ui</title>
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="../admin/admin.css"></head>
+<body>
+<!-- Browsertest V4.1 (ZLA v35): geen toewijs-UI, Workflow-totaal, onderhoudsbalk, Data-kaarten, herinnering Auth (telefoon + pc). Geen Firebase. -->
+<div id="maint-bar" class="maint-bar"></div>
+<main id="admin-app"></main>
+<pre id="out">BEZIG</pre>
+<script type="module">
+import { MAINT_EXTEND, durationLabel, formatCountdown, amsClock, maintenanceEnd, MAINT_DURATIONS } from "../admin/v41-logic.js";
+const res = [];
+const t = (name, ok) => res.push(`${ok ? "PASS" : "FAIL"} | ${name}`);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const hidden = (el) => getComputedStyle(el).display === "none";
+const fits = (el) => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1; };
+const wide = innerWidth >= 640;
+try {
+  localStorage.clear();
+  const src = await (await fetch("../admin/index.html")).text();
+  const doc = new DOMParser().parseFromString(src, "text/html");
+  t("geen toewijs-elementen in index.html", !doc.querySelector("#assignee-select, #reassign-select, #reassign-row, #modal-assignee, #filter-employee, #workflow-period"));
+  const app = document.getElementById("admin-app");
+  for (const id of ["section-taken", "section-workflow", "section-data", "section-medewerkers"]) {
+    const s = doc.getElementById(id);
+    s.classList.remove("hidden");
+    app.append(document.importNode(s, true));
+  }
+  const form = document.getElementById("add-task-form");
+  t("taakformulier zonder 'Toegewezen aan'", form && !/Toegewezen aan/.test(form.textContent));
+  // Workflow-totaal zoals renderWorkflow het opbouwt
+  document.getElementById("workflow-list").innerHTML = '<article class="workflow-card" data-workflow-totals><h3>Totaal</h3><div class="workflow-metrics"><div class="workflow-metric"><span class="value">3</span><span class="label">Open</span></div><div class="workflow-metric"><span class="value">2</span><span class="label">Nu pending</span></div></div></article>';
+  await tick();
+  const wf = document.querySelector("[data-workflow-totals]");
+  t("workflow: één totaalkaart, past in het scherm", document.querySelectorAll("#workflow-list .workflow-card").length === 1 && fits(wf));
+  t("workflow: geen 'Afgerond in periode'", !/Afgerond in periode/.test(document.getElementById("section-workflow").textContent));
+  // Onderhoudsbalk zoals v3a.js hem opbouwt
+  const now = Date.now(), end = maintenanceEnd(now, 30);
+  const bar = document.getElementById("maint-bar");
+  bar.innerHTML = `<span data-maint-bar-text>Onderhoud aan · nog ${formatCountdown(end - now)} · terug om ${amsClock(end)}</span><span class="maint-bar-actions">${MAINT_EXTEND.map((m) => `<button type="button" class="secondary">+${durationLabel(m)}</button>`).join("")}<button type="button" class="danger">Uitzetten</button></span>`;
+  await tick();
+  const btns = [...bar.querySelectorAll("button")];
+  t(`onderhoudsbalk past (${wide ? "pc" : "telefoon"})`, fits(bar) && btns.every(fits));
+  t("onderhoudsbalk: knoppen minstens 36 px hoog", btns.every((b) => b.getBoundingClientRect().height >= 36));
+  t("onderhoudsbalk: sticky bovenaan", getComputedStyle(bar).position === "sticky");
+  bar.classList.add("maint-bar--warn"); await tick();
+  t("onderhoudsbalk: waarschuwingskleur anders", getComputedStyle(bar).backgroundColor !== "rgb(179, 38, 30)");
+  bar.classList.add("hidden"); await tick();
+  t("onderhoudsbalk: hidden verbergt", hidden(bar));
+  // Data: onderhoudskaart met duurkeuze + anonimiseer-kaart
+  const mc = document.getElementById("maintenance-card");
+  mc.innerHTML = `<h3>Onderhoudsscherm</h3><label>Duur <select data-maint-duration>${MAINT_DURATIONS.map((m) => `<option>${durationLabel(m)}</option>`).join("")}</select></label><div class="form-actions"><button type="button" class="danger">Onderhoudsscherm aanzetten</button></div>`;
+  const rc = document.getElementById("retention-card");
+  t("data: kaart voor anonimiseren bestaat", Boolean(rc));
+  rc.innerHTML = '<h3>Namen anonimiseren na 90 dagen</h3><p class="pin-meta">tekst</p><div class="form-actions"><button type="button" class="secondary">Nu anonimiseren</button></div>';
+  await tick();
+  t("data: duurkeuze en knoppen passen", fits(mc.querySelector("select")) && [...document.querySelectorAll("#section-data button")].every(fits));
+  // Herinnering Auth-account (zoals v41.js renderAuthReminders)
+  const ar = document.createElement("div");
+  ar.className = "emp-dash-card auth-reminders";
+  ar.innerHTML = '<h3>Nog te doen in de Firebase-console</h3><ul class="auth-reminder-list"><li><span><code>emp-medewerker-met-een-lange-id-1234567890-</code> <span class="pin-meta">verwijderd 03-12</span></span><span class="form-actions"><button type="button" class="secondary">Zoekterm kopiëren</button><button type="button">Gedaan</button></span></li></ul>';
+  document.querySelector("#section-medewerkers .section-intro").after(ar);
+  await tick();
+  t("herinnering: past in het scherm (lange zoekterm breekt af)", fits(ar) && fits(ar.querySelector("code")) && [...ar.querySelectorAll("button")].every(fits));
+} catch (err) { t(`fout: ${err.message}`, false); }
+const pass = res.filter((r) => r.startsWith("PASS")).length;
+document.getElementById("out").textContent = `${res.join("\n")}\nRESULT ${pass}/${res.length}`;
+</script>
+</body></html>

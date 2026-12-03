@@ -29,7 +29,7 @@ export function makePathComparator(orderOf) {
 
 // B1: doorklikken begint altijd met de standaardfilters.
 export function defaultTaskFilters() {
-  return { q: "", status: "all", employee: "all", location: "all", recurring: "all", urgent: "all", audit: "all" };
+  return { q: "", status: "all", location: "all", recurring: "all", urgent: "all", audit: "all" };
 }
 
 export function activeFilterCount(filters) {
@@ -137,15 +137,14 @@ export function compareRows(current, previous, scoreOf) {
   return { rows, total: { pcts: totalPcts, declining: isStructuralDecline(totalPcts) } };
 }
 
-// Eigen audittaak ("Zelf aanmaken"): geen foto, wel omschrijving, persoon, spoed en streefdatum.
+// Eigen audittaak ("Zelf aanmaken"): geen foto, wel omschrijving, spoed en streefdatum (v4.1: geen persoon meer).
 export function cleanCustomTask(input, employees) {
   const text = String((input && input.text) || "").replace(/\r\n/g, "\n").trim().slice(0, CUSTOM_TASK_TEXT_MAX);
   if (!text) return { error: "Vul de omschrijving in." };
   const dueDate = String((input && input.dueDate) || "").trim();
   if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return { error: "Ongeldige streefdatum." };
-  const emp = (employees || []).find((e) => e.id === (input && input.assigneeId));
   const id = String((input && input.id) || "").replace(/[^a-z0-9]/gi, "").slice(0, 12) || Math.random().toString(36).slice(2, 10);
-  return { task: { id, text, assigneeId: emp ? emp.id : "ALLEN", assigneeName: emp ? String(emp.name).slice(0, 60) : "Allen", urgent: Boolean(input && input.urgent), dueDate } };
+  return { task: { id, text, urgent: Boolean(input && input.urgent), dueDate } };
 }
 
 export function customTaskTitle(label, text) {

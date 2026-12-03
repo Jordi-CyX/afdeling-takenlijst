@@ -48,11 +48,12 @@ t("geen medewerker-id's in Meldingen", () => ok(!sheets[3].rows.some((r) => r.in
 t("injectie in titel ge-escaped in XML", () => ok(text.includes("&apos;=1+1 kwaadaardig") && !text.includes(">=1+1")));
 t("injectie in melding (+31) en notitie (@, -) ge-escaped", () => ok(text.includes("&apos;+31 6 kapotte lamp") && text.includes("&apos;@sleutel") && text.includes("BKC: Staat de TV aan? — -afstandsbediening kwijt")));
 t("geen formules in het bestand", () => ok(!/<f>|<f /.test(text)));
-t("Taken: streefdatum + afvinker + Amsterdam-datum", () => { const r = sheets[0].rows[0]; eq(r[6], "21-11-2026"); eq(r[8], "Medewerker A"); eq(r[9], "19-11-2026"); eq(r[5], "Medewerker A"); eq(r[4], "Ja"); });
-t("Taken: oude taak zonder persoon = Allen, legacy afvinker", () => { const r = sheets[0].rows[1]; eq(r[5], "Allen"); eq(r[8], "Medewerker C"); });
+t("Taken: streefdatum + afvinker + Amsterdam-datum", () => { const r = sheets[0].rows[0]; eq(r[5], "21-11-2026"); eq(r[7], "Medewerker A"); eq(r[8], "19-11-2026"); eq(r[4], "Ja"); });
+t("Taken: legacy afvinker", () => { const r = sheets[0].rows[1]; eq(r[7], "Medewerker C"); });
+t("v4.1 punt 2: geen kolom Toegewezen aan (taken en herhalingen)", () => { eq(sheets[0].columns.includes("Toegewezen aan"), false); eq(sheets[4].columns.includes("Toegewezen aan"), false); eq(sheets[0].rows[0].includes("Medewerker A") && sheets[0].rows[0].indexOf("Medewerker A") === 7, true); });
 t("Audits: score en notities", () => { const r = sheets[1].rows[0]; eq(r[0], "19-11-2026"); eq(r[2], 3); eq(r[3], 4); eq(r[4], 75); eq(r[6], 1); });
 t("Medewerkers: extra gegevens", () => { const r = sheets[2].rows[0]; eq(r.slice(0, 5).join("|"), "Medewerker A|Ja|Verkoper|Bouwstoffen|maandag, dinsdag, donderdag"); });
-t("Terugkerend: herhaling leesbaar", () => eq(sheets[4].rows[0][5], "Elke maandag, woensdag, vrijdag"));
+t("Terugkerend: herhaling leesbaar", () => eq(sheets[4].rows[0][4], "Elke maandag, woensdag, vrijdag"));
 t("zip begint met PK en eindigt met EOCD", () => { eq(bytes[0], 0x50); eq(bytes[1], 0x4b); const e = bytes.length - 22; eq(new DataView(bytes.buffer).getUint32(e, true), 0x06054b50); });
 
 if (process.argv[2]) writeFileSync(process.argv[2], bytes);

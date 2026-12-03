@@ -1400,3 +1400,15 @@ h3.fold-head:focus-visible { outline: 2px solid var(--accent, #F99D27); outline-
     background-image: none;
   }
 }
+
+/* V4.1 punt 3: onderhoudstimer (balk bovenaan) */
+.maint-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; background: #b3261e; color: #fff; font-weight: 700; }
+.maint-bar.hidden { display: none; }
+.maint-bar--warn { background: #c25e00; }
+.maint-bar-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.maint-bar-actions button { min-height: 36px; padding: 0.25rem 0.6rem; }
+.maint-countdown:empty { display: none; }
+/* V4.1 punt 4/6/8 */
+.auth-reminder-list { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.5rem; }
+.auth-reminder-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+.auth-reminder-list code { word-break: break-all; }

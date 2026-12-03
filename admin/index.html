@@ -29,14 +29,14 @@
   }
 }
   </script>
-  <script src="version.js?v=34"></script>
-  <link rel="manifest" href="manifest.webmanifest?v=34">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=34">
-  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=34">
-  <link rel="icon" href="favicon.ico?v=34" sizes="any">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=34">
-  <link rel="stylesheet" href="../styles.css?v=34">
-  <link rel="stylesheet" href="admin.css?v=34">
+  <script src="version.js?v=35"></script>
+  <link rel="manifest" href="manifest.webmanifest?v=35">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=35">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=35">
+  <link rel="icon" href="favicon.ico?v=35" sizes="any">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=35">
+  <link rel="stylesheet" href="../styles.css?v=35">
+  <link rel="stylesheet" href="admin.css?v=35">
 </head>
 <body>
   <header>
@@ -176,7 +176,7 @@
         </button>
         <button type="button" class="stat-card db-tile" data-db-go="workflow">
           <span class="stat-value db-tile-title">Workflow</span>
-          <span class="stat-label">Wie heeft wat openstaan</span>
+          <span class="stat-label">Totaal open en pending</span>
         </button>
       </div>
     </section>
@@ -290,12 +290,6 @@
           <input type="date" id="due-date">
         </label>
         <textarea id="description" placeholder="Beschrijving (optioneel)" rows="4"></textarea>
-        <label>
-          Toegewezen aan
-          <select id="assignee-select">
-            <option value="ALLEN">Allen</option>
-          </select>
-        </label>
         <label class="file-label">
           Foto's (optioneel, max. 4)
           <input type="file" id="photos" class="file-input-hidden" accept="image/*" multiple>
@@ -358,12 +352,6 @@
           </div>
         </div>
         <label>
-          Medewerker
-          <select id="filter-employee">
-            <option value="all">Iedereen</option>
-          </select>
-        </label>
-        <label>
           Locatie
           <select id="filter-location">
             <option value="all">Alle locaties</option>
@@ -417,14 +405,7 @@
 
     <section id="section-workflow" class="admin-section hidden" data-section="workflow">
       <h2>Workflow</h2>
-      <label class="period-filter">
-        Periode
-        <select id="workflow-period">
-          <option value="week">Deze week</option>
-          <option value="month">Deze maand</option>
-          <option value="all" selected>Alles</option>
-        </select>
-      </label>
+      <p class="section-intro">Alleen totalen, geen overzicht per medewerker.</p>
       <div id="workflow-list"></div>
     </section>
 
@@ -445,6 +426,7 @@
     <section id="section-data" class="admin-section hidden" data-section="data">
       <h2>Data</h2>
       <div id="maintenance-card" class="emp-dash-card maintenance-card"></div>
+      <div id="retention-card" class="emp-dash-card"></div>
       <div id="data-v2"></div>
       <h3>Opschonen</h3>
       <p class="section-intro">Verwijder afgeronde taken ouder dan 90 dagen. Maak eerst een volledige back-up (hierboven).</p>
@@ -459,7 +441,6 @@
       <button type="button" class="close" id="modal-close" aria-label="Sluiten">&times;</button>
       <h2 id="modal-title"></h2>
       <p id="modal-location" class="task-location hidden"></p>
-      <p id="modal-assignee"></p>
       <div id="modal-status"></div>
       <div id="modal-description"></div>
       <div id="modal-rejections"></div>
@@ -470,13 +451,6 @@
           <select id="relocate-select"></select>
         </label>
         <button type="button" id="relocate-btn">Opslaan</button>
-      </div>
-      <div id="reassign-row">
-        <label>
-          Toewijzen aan
-          <select id="reassign-select"></select>
-        </label>
-        <button type="button" id="reassign-btn">Opslaan</button>
       </div>
       <div id="modal-actions"></div>
     </div>
@@ -532,6 +506,6 @@
     <img id="lightbox-image" alt="">
   </div>
 
-  <script type="module" src="admin.js?v=34"></script>
+  <script type="module" src="admin.js?v=35"></script>
 </body>
 </html>

@@ -56,13 +56,6 @@ const yesNo = (b) => (b ? "Ja" : "Nee");
 const STATUS = { open: "Open", pending: "Pending (wacht op controle)", afgerond: "Afgerond" };
 const WEEKDAYS = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
 
-function assignee(item) {
-  const name = String(item.assigneeName || "").trim();
-  if (item.assigneeId === "ALLEN" || name.toLowerCase() === "allen") return "Allen";
-  if (name) return name;
-  if (item.assignee) return String(item.assignee);
-  return "Allen";
-}
 
 export function recurrenceText(rec) {
   const r = rec || {};
@@ -92,7 +85,7 @@ export function buildExportSheets(data, opts = {}) {
 
   const taken = {
     name: "Taken",
-    columns: ["Titel", "Omschrijving", "Locatie", "Status", "Spoed", "Toegewezen aan", "Streefdatum", "Aangemaakt op", "Afgevinkt door", "Afgevinkt op", "Afgerond op", "Herkomst", "Auditdatum"],
+    columns: ["Titel", "Omschrijving", "Locatie", "Status", "Spoed", "Streefdatum", "Aangemaakt op", "Afgevinkt door", "Afgevinkt op", "Afgerond op", "Herkomst", "Auditdatum"],
     rows: list("tasks").map(({ id, data: t }) => {
       const c = done.get(id);
       const m = meta.get(id) || {};
@@ -100,7 +93,7 @@ export function buildExportSheets(data, opts = {}) {
       const at = c ? c.at : t.pendingAt;
       const audit = t.source && t.source.type === "audit";
       return [
-        t.title || "", t.description || "", loc(t), STATUS[t.status] || t.status || "", yesNo(t.urgent === true), assignee(t),
+        t.title || "", t.description || "", loc(t), STATUS[t.status] || t.status || "", yesNo(t.urgent === true),
         nlDate(m.dueDate || t.dueDate || ""), nlDate(t.createdAt), by, nlDate(at), nlDate(t.completedAt),
         audit ? "Audit" : (t.recurringId ? "Herhaling" : "Los"), audit ? nlDate(t.source.auditDate) : ""
       ];
@@ -150,9 +143,9 @@ export function buildExportSheets(data, opts = {}) {
 
   const terugkerend = {
     name: "Terugkerende taken",
-    columns: ["Titel", "Omschrijving", "Locatie", "Spoed", "Toegewezen aan", "Herhaling", "Startdatum", "Gepauzeerd", "Aangemaakt op"],
+    columns: ["Titel", "Omschrijving", "Locatie", "Spoed", "Herhaling", "Startdatum", "Gepauzeerd", "Aangemaakt op"],
     rows: list("recurring").map(({ data: t }) => [
-      t.title || "", t.description || "", loc(t), yesNo(t.urgent === true), assignee(t), recurrenceText(t.recurrence),
+      t.title || "", t.description || "", loc(t), yesNo(t.urgent === true), recurrenceText(t.recurrence),
       nlDate((t.recurrence && t.recurrence.startDate) || ""), yesNo(t.paused === true), nlDate(t.createdAt)
     ])
   };
