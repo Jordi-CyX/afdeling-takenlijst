@@ -148,8 +148,11 @@ export function retentionCutoffMs(nowMs = Date.now()) {
 function amsDateKey(ms) {
   return new Date(ms + 3600000).toISOString().slice(0, 10);
 }
-// Ops: { col, id, update } met sentinels uit s = { del, ts }. Invoer: lijsten met ruwe velden (tijden als ms of Timestamp).
-export function retentionPlan({ completions = [], tasks = [], reports = [], closingChecks = [] } = {}, nowMs = Date.now(), s = { del: null, ts: null }) {
+// Ops: { col, id, update, kinds } met sentinels uit s = { del, ts }. Invoer: lijsten met ruwe velden (tijden als ms,
+// ISO-string of Timestamp). V4.2 (admin v36): ook claims (opgepakt door), createdByName (aangemaakt door) en audit ranBy.
+// Per taak één update (pending-naam, claim en aanmaker samen), zodat een batch elk doc maar één keer raakt.
+export const ANON_CLAIM_ID = "anoniem";
+export function retentionPlan({ completions = [], tasks = [], reports = [], closingChecks = [], audits = [] } = {}, nowMs = Date.now(), s = { del: null, ts: null }) {
   const cut = retentionCutoffMs(nowMs);
   const old = (v) => { const ms = endMsOf(v); return ms != null && ms < cut; };
   const out = [];
@@ -158,32 +161,63 @@ export function retentionPlan({ completions = [], tasks = [], reports = [], clos
     const named = typeof c.employeeId === "string" && c.employeeId !== "";
     if (!named && (c.name === ANON_LABEL || c.name === "Beheerder" || !c.name)) continue;
     if (!named && !("employeeId" in c) && c.name === ANON_LABEL) continue;
-    out.push({ col: "taskCompletions", id: c.id, update: { name: ANON_LABEL, employeeId: s.del, anonymizedAt: s.ts } });
+    out.push({ col: "taskCompletions", id: c.id, update: { name: ANON_LABEL, employeeId: s.del, anonymizedAt: s.ts }, kinds: ["afvinking"] });
   }
   for (const t of tasks) {
-    if (!t || !old(t.pendingAt)) continue;
-    if ((t.pendingBy && t.pendingBy !== ANON_LABEL) || t.pendingByEmployeeId) {
-      out.push({ col: "tasks", id: t.id, update: { pendingBy: ANON_LABEL, pendingByEmployeeId: s.del } });
+    if (!t || !t.id) continue;
+    const u = {};
+    const kinds = [];
+    if (old(t.pendingAt) && ((t.pendingBy && t.pendingBy !== ANON_LABEL) || t.pendingByEmployeeId)) {
+      u.pendingBy = ANON_LABEL;
+      u.pendingByEmployeeId = s.del;
+      kinds.push("pending");
     }
+    const cb = t.claimedBy && typeof t.claimedBy === "object" ? t.claimedBy : null;
+    if (cb && old(t.claimedAt) && !(cb.employeeId === ANON_CLAIM_ID && cb.name === ANON_LABEL)) {
+      if (t.status === "open") {
+        // Een claim van > 90 dagen op een open taak is verlopen: vrijgeven (dan kan een ander hem oppakken).
+        u.claimedBy = s.del;
+        u.claimedAt = s.del;
+      } else {
+        u.claimedBy = { employeeId: ANON_CLAIM_ID, name: ANON_LABEL };
+      }
+      kinds.push("claim");
+    }
+    if (old(t.createdAt) && ((t.createdByName && t.createdByName !== ANON_LABEL) || t.createdByEmployeeId)) {
+      u.createdByName = ANON_LABEL;
+      if (t.createdByEmployeeId) u.createdByEmployeeId = "";
+      kinds.push("aangemaakt");
+    }
+    if (kinds.length) out.push({ col: "tasks", id: t.id, update: u, kinds });
   }
   for (const r of reports) {
     if (!r || r.status !== "opgelost") continue;
     if (!old(r.resolvedAt != null ? r.resolvedAt : r.createdAt)) continue;
     if (r.employeeName === ANON_LABEL && !r.employeeId && !r.device) continue;
-    out.push({ col: "reports", id: r.id, update: { employeeName: ANON_LABEL, employeeId: s.del, device: s.del, anonymizedAt: s.ts } });
+    out.push({ col: "reports", id: r.id, update: { employeeName: ANON_LABEL, employeeId: s.del, device: s.del, anonymizedAt: s.ts }, kinds: ["melding"] });
   }
   const cutKey = amsDateKey(cut);
   for (const c of closingChecks) {
     if (!c || typeof c.date !== "string" || c.date >= cutKey) continue;
     const u = {};
     for (const [itemId, v] of Object.entries(c.items || {})) if (v && v.by && v.by !== ANON_BY) u[`items.${itemId}.by`] = ANON_BY;
-    if (Object.keys(u).length) out.push({ col: "closingChecks", id: c.id, update: { ...u, updatedAt: s.ts } });
+    if (Object.keys(u).length) out.push({ col: "closingChecks", id: c.id, update: { ...u, updatedAt: s.ts }, kinds: ["sluitcheck"] });
+  }
+  for (const a of audits) {
+    if (!a || !a.id || typeof a.ranBy !== "string" || !a.ranBy.trim() || a.ranBy === ANON_LABEL) continue;
+    const when = a.completedAt != null ? a.completedAt : (a.startedAt != null ? a.startedAt : (typeof a.auditDate === "string" ? `${a.auditDate}T12:00:00Z` : null));
+    if (!old(when)) continue;
+    // De regels (isValidAudit) eisen updatedAt == request.time bij elke schrijfactie.
+    out.push({ col: "audits", id: a.id, update: { ranBy: ANON_LABEL, updatedAt: s.ts }, kinds: ["audit"] });
   }
   return out;
 }
 export function retentionSummary(plan) {
-  const n = (col) => plan.filter((p) => p.col === col).length;
-  return { afvinkingen: n("taskCompletions"), oudePending: n("tasks"), meldingen: n("reports"), sluitchecks: n("closingChecks"), totaal: plan.length };
+  const k = (kind) => plan.filter((p) => (p.kinds || []).includes(kind)).length;
+  return {
+    afvinkingen: k("afvinking"), oudePending: k("pending"), meldingen: k("melding"), sluitchecks: k("sluitcheck"),
+    claims: k("claim"), aangemaaktDoor: k("aangemaakt"), audits: k("audit"), totaal: plan.length
+  };
 }
 export function retentionDue(lastRunMs, nowMs = Date.now()) {
   return !Number.isFinite(lastRunMs) || nowMs - lastRunMs >= RETENTION_RUN_EVERY_MS;

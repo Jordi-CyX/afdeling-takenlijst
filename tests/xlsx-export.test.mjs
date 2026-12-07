@@ -46,13 +46,14 @@ t("geen kolomnamen met pin/hash/code/wachtwoord", () => ok(sheets.every((s) => s
 t("geen foto's (base64) in bestand", () => ok(!text.includes("base64")));
 t("geen medewerker-id's in Meldingen", () => ok(!sheets[3].rows.some((r) => r.includes("mwc"))));
 t("injectie in titel ge-escaped in XML", () => ok(text.includes("&apos;=1+1 kwaadaardig") && !text.includes(">=1+1")));
-t("injectie in melding (+31) en notitie (@, -) ge-escaped", () => ok(text.includes("&apos;+31 6 kapotte lamp") && text.includes("&apos;@sleutel") && text.includes("BKC: Staat de TV aan? — -afstandsbediening kwijt")));
+t("injectie in melding (+31) en auditnotitie (-) ge-escaped", () => ok(text.includes("&apos;+31 6 kapotte lamp") && text.includes("BKC: Staat de TV aan? — -afstandsbediening kwijt")));
 t("geen formules in het bestand", () => ok(!/<f>|<f /.test(text)));
 t("Taken: streefdatum + afvinker + Amsterdam-datum", () => { const r = sheets[0].rows[0]; eq(r[5], "21-11-2026"); eq(r[7], "Medewerker A"); eq(r[8], "19-11-2026"); eq(r[4], "Ja"); });
 t("Taken: legacy afvinker", () => { const r = sheets[0].rows[1]; eq(r[7], "Medewerker C"); });
 t("v4.1 punt 2: geen kolom Toegewezen aan (taken en herhalingen)", () => { eq(sheets[0].columns.includes("Toegewezen aan"), false); eq(sheets[4].columns.includes("Toegewezen aan"), false); eq(sheets[0].rows[0].includes("Medewerker A") && sheets[0].rows[0].indexOf("Medewerker A") === 7, true); });
 t("Audits: score en notities", () => { const r = sheets[1].rows[0]; eq(r[0], "19-11-2026"); eq(r[2], 3); eq(r[3], 4); eq(r[4], 75); eq(r[6], 1); });
-t("Medewerkers: extra gegevens", () => { const r = sheets[2].rows[0]; eq(r.slice(0, 5).join("|"), "Medewerker A|Ja|Verkoper|Bouwstoffen|maandag, dinsdag, donderdag"); });
+t("v4.2 punt 8: Medewerkers zonder Functie, Afdeling, Werkdagen en Notitie", () => { eq(sheets[2].columns.join("|"), "Naam|Actief|Aangemaakt op"); const r = sheets[2].rows[0]; eq(r.slice(0, 2).join("|"), "Medewerker A|Ja"); });
+t("v4.2 punt 8: geen extra-gegevens-waarden in het bestand (ook als ze in de data zitten)", () => ok(!text.includes("Verkoper") && !text.includes("Bouwstoffen") && !text.includes("sleutel")));
 t("Terugkerend: herhaling leesbaar", () => eq(sheets[4].rows[0][4], "Elke maandag, woensdag, vrijdag"));
 t("zip begint met PK en eindigt met EOCD", () => { eq(bytes[0], 0x50); eq(bytes[1], 0x4b); const e = bytes.length - 22; eq(new DataView(bytes.buffer).getUint32(e, true), 0x06054b50); });
 

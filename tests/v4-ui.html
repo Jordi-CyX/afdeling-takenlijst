@@ -45,7 +45,7 @@ try {
   initV3c(); await tick();
   const hs = [...document.querySelectorAll("#section-medewerkers h3")];
   const byText = (s) => hs.find((h) => h.textContent.startsWith(s));
-  t("medewerkers: kopjes worden inklapbaar", ["Nieuwe medewerker", "Startcodes", "Inloggen met naam en pincode", "Medewerkers", "Actieve medewerkers"].every((s) => byText(s) && byText(s).getAttribute("role") === "button"));
+  t("medewerkers: kopjes worden inklapbaar (v4.2: Nieuwe medewerker is een eigen pagina, Medewerkers heet Alle medewerkers)", ["Startcodes", "Inloggen met naam en pincode", "Alle medewerkers", "Actieve medewerkers"].every((s) => byText(s) && byText(s).getAttribute("role") === "button") && !byText("Nieuwe medewerker"));
   byText("Inloggen met naam en pincode").click(); await tick();
   t("medewerkers: login-kopje klapt alleen de codes in", hidden(document.getElementById("v4-login-root")) && !hidden(document.getElementById("employee-list")));
   byText("Startcodes").click(); await tick();

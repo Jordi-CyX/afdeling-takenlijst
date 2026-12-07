@@ -1412,3 +1412,197 @@ h3.fold-head:focus-visible { outline: 2px solid var(--accent, #F99D27); outline-
 .auth-reminder-list { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.5rem; }
 .auth-reminder-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
 .auth-reminder-list code { word-break: break-all; }
+
+/* ==========================================================================
+   V4.2 punt 9 (admin v36): nieuw thema volgens Canva "Verbeterde admin-app" (DAHdBtACXuw, pagina 2).
+   Alleen voor de admin: alles onder body.zla-theme, zodat :root en --bg-stripes in styles.css (ZL) ongewijzigd blijven.
+   Kleuren/contrast afgestemd met ZL v42 (v42-zl): tekst op oranje = antraciet; oranje tekst op licht = #B84F00
+   (op #FFF1E3: #A64500); magenta tekst op lichtmagenta = #A8005A; veldrand #8A8D95; placeholder #6B6E76;
+   #9A9DA5 alleen op antraciet. Lettertype: Rubik Distressed voor het merk, Arial voor de rest (keuze Jordi 03-12).
+   ========================================================================== */
+body.zla-theme {
+  --zla-anthracite: #2B2D31;
+  --zla-anthracite-2: #3C3F45;
+  --zla-bg: #F4F4F5;
+  --zla-stripe: #E3E3E6;
+  --zla-card: #FFFFFF;
+  --zla-card-border: #DADBDF;
+  --zla-orange: #FF7A00;
+  --zla-orange-hover: #FF8C24;
+  --zla-orange-text: #B84F00;
+  --zla-orange-soft: #FFF1E3;
+  --zla-orange-soft-text: #A64500;
+  --zla-magenta: #D6007F;
+  --zla-magenta-soft: #FCE3F0;
+  --zla-magenta-text: #A8005A;
+  --zla-field-border: #8A8D95;
+  --zla-muted: #6B6E76;
+  --zla-nav-muted: #9A9DA5;
+  --zla-green-text: #1E7A43;
+  --zla-green-soft: #E6F6EC;
+  --zla-stripes: repeating-linear-gradient(45deg, transparent 0 13px, #E3E3E6 13px 18.4px);
+  --zla-bottom-nav-h: 64px;
+  /* Gedeelde tokens alleen binnen de admin overschrijven. */
+  --bg: var(--zla-anthracite-2);
+  --bg-header: var(--zla-anthracite);
+  --bg-card: var(--zla-card);
+  --bg-input: #FFFFFF;
+  --anthracite: var(--zla-anthracite);
+  --accent: var(--zla-orange);
+  --accent-hover: var(--zla-orange-hover);
+  --accent-soft: var(--zla-orange-soft);
+  --magenta: var(--zla-magenta);
+  --magenta-hover: #C2006F;
+  --magenta-soft: var(--zla-magenta-soft);
+  --pending: var(--zla-magenta);
+  --danger: var(--zla-magenta);
+  --danger-hover: #C2006F;
+  --text: var(--zla-anthracite);
+  --text-muted: var(--zla-muted);
+  --border: var(--zla-field-border);
+  --border-on-dark: #5A5D63;
+  --shadow: 0 1px 2px rgba(43, 45, 49, 0.06);
+  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--zla-bg);
+  background-image: var(--zla-stripes);
+  background-attachment: fixed;
+  color: var(--zla-anthracite);
+}
+body.zla-theme.has-bottom-nav main { padding-bottom: calc(var(--zla-bottom-nav-h) + 1.5rem + var(--safe-bottom)); }
+body.zla-theme.has-bottom-nav .app-version-bar { padding-bottom: calc(var(--zla-bottom-nav-h) + 0.75rem + var(--safe-bottom)); }
+body.zla-theme .app-version { color: var(--zla-muted); }
+
+/* Kopbalk: antraciet met oranje lijn, oranje woordmerk (Rubik Distressed). */
+body.zla-theme header { background: var(--zla-anthracite); border-bottom: 3px solid var(--zla-orange); }
+body.zla-theme header h1 { font-size: 1.05rem; line-height: 1; letter-spacing: 0.06em; -webkit-text-stroke: 0; text-shadow: none; color: var(--zla-orange); }
+body.zla-theme .logo-home-title { background: transparent; color: var(--zla-orange); padding: 0.2rem 0; min-height: 44px; text-align: left; font: inherit; letter-spacing: inherit; text-transform: uppercase; }
+body.zla-theme .logo-home-title:hover { background: transparent; }
+body.zla-theme .wordmark { display: inline-block; font-family: var(--font-display); }
+body.zla-theme .nav-toggle,
+body.zla-theme .app-switch,
+body.zla-theme header .header-btn { background: var(--zla-anthracite-2); border-color: var(--zla-anthracite-2); color: #FFFFFF; }
+body.zla-theme .nav-toggle:hover,
+body.zla-theme .nav-toggle[aria-expanded="true"] { background: #4A4D54; color: #FFFFFF; }
+body.zla-theme .nav-menu { background: var(--zla-anthracite); border-color: var(--zla-anthracite-2); }
+body.zla-theme .nav-menu button:hover,
+body.zla-theme .nav-menu button[aria-current="page"] { background: var(--zla-anthracite-2); color: var(--zla-orange); }
+
+/* Pagina: geen grijze kaart meer om de sectie; inhoud ligt op het streeppatroon, kaarten zijn wit. */
+body.zla-theme main section.admin-section { background: transparent; background-image: none; box-shadow: none; padding: 0.25rem 0 0.5rem; border-radius: 0; }
+body.zla-theme h2 { font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 1.5rem; color: var(--zla-anthracite); letter-spacing: 0; text-transform: none; }
+body.zla-theme h3 { font-family: Arial, Helvetica, sans-serif; font-weight: 700; color: var(--zla-anthracite); }
+body.zla-theme .section-intro,
+body.zla-theme .pin-meta { color: var(--zla-muted); }
+body.zla-theme .emp-dash-card,
+body.zla-theme .employee-item,
+body.zla-theme .task-item,
+body.zla-theme .workflow-card,
+body.zla-theme .login-card,
+body.zla-theme .v2-row,
+body.zla-theme .plan-row,
+body.zla-theme details.fold,
+body.zla-theme #task-form-panel,
+body.zla-theme .pin-reset-item,
+body.zla-theme .audit-start-pick,
+body.zla-theme .audit-resume,
+body.zla-theme .v2-setup { background: var(--zla-card); border: 1px solid var(--zla-card-border); border-radius: 14px; box-shadow: var(--shadow); }
+body.zla-theme .audit-start-pick,
+body.zla-theme .audit-resume { padding: 1rem; display: grid; gap: 0.75rem; }
+body.zla-theme input,
+body.zla-theme textarea,
+body.zla-theme select { background: #FFFFFF; border-color: var(--zla-field-border); color: var(--zla-anthracite); }
+body.zla-theme input::placeholder,
+body.zla-theme textarea::placeholder { color: var(--zla-muted); }
+body.zla-theme input:focus,
+body.zla-theme textarea:focus,
+body.zla-theme select:focus,
+body.zla-theme button:focus-visible { outline: 2px solid var(--zla-anthracite); outline-offset: 2px; }
+
+/* Knoppen: oranje hoofdknop met antracieten tekst (5.28:1), secundair wit met rand, verwijderen magenta. */
+body.zla-theme button { background: var(--zla-orange); color: var(--zla-anthracite); }
+body.zla-theme button:hover { background: var(--zla-orange-hover); }
+body.zla-theme main button.secondary,
+body.zla-theme .modal button.secondary { background: #FFFFFF; color: var(--zla-anthracite); border: 1px solid var(--zla-field-border); }
+body.zla-theme main button.secondary:hover,
+body.zla-theme .modal button.secondary:hover { background: #ECECEE; color: var(--zla-anthracite); }
+body.zla-theme button.danger { background: var(--zla-magenta); color: #FFFFFF; }
+body.zla-theme button.danger:hover { background: #C2006F; }
+body.zla-theme main .employee-actions button.danger,
+body.zla-theme main .v2-row-actions button.danger { background: var(--zla-magenta-soft); color: var(--zla-magenta-text); border: 1px solid var(--zla-magenta-soft); }
+body.zla-theme main .employee-actions button.danger:hover,
+body.zla-theme main .v2-row-actions button.danger:hover { background: #F8CCE3; }
+body.zla-theme button.audit-big { background: var(--zla-orange); color: var(--zla-anthracite); border-color: var(--zla-orange); }
+body.zla-theme .btn-icon { display: inline-flex; align-items: center; gap: 0.5rem; }
+body.zla-theme .btn-icon .ico { width: 20px; height: 20px; fill: currentColor; flex: 0 0 auto; }
+body.zla-theme .emp-add-actions { margin: 0 0 1rem; }
+body.zla-theme .badge.open { background: var(--zla-green-soft); color: var(--zla-green-text); }
+body.zla-theme .task-claim { color: var(--zla-orange-text); }
+
+/* Tegels: wit, symbool rechtsboven, oranje cijfers (#B84F00 op wit, 5.05:1), spoed magenta. */
+body.zla-theme button.stat-card,
+body.zla-theme .stat-card { position: relative; background: var(--zla-card); color: var(--zla-anthracite); border: 1px solid var(--zla-card-border); border-top: 1px solid var(--zla-card-border); border-radius: 14px; box-shadow: var(--shadow); text-align: left; padding-right: 3.6rem; }
+body.zla-theme button.stat-card:hover { background: #FAFAFB; }
+body.zla-theme .stat-card .stat-value { color: var(--zla-orange-text); }
+body.zla-theme .stat-card .stat-label,
+body.zla-theme .stat-card .stat-sub { color: var(--zla-muted); }
+body.zla-theme .stat-card.stat-urgent .stat-value,
+body.zla-theme .stat-card[data-tile="urgent"] .stat-value { color: var(--zla-magenta); }
+body.zla-theme .stat-card.stat-alarm { background: var(--zla-magenta-soft); box-shadow: inset 0 0 0 2px var(--zla-magenta); }
+body.zla-theme .db-tile .db-tile-title { color: var(--zla-anthracite); }
+body.zla-theme .stat-card[data-tile]::before,
+body.zla-theme .db-tile::before { content: ""; position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; background: var(--zla-orange-soft); }
+body.zla-theme .stat-card[data-tile]::after,
+body.zla-theme .db-tile::after { content: ""; position: absolute; top: 22px; right: 22px; width: 20px; height: 20px; background-color: var(--zla-orange-soft-text); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center; }
+body.zla-theme .stat-card[data-tile="open"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M4%205h2v2H4zm4%200h12v2H8zM4%2011h2v2H4zm4%200h12v2H8zm-4%206h2v2H4zm4%200h12v2H8z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M4%205h2v2H4zm4%200h12v2H8zM4%2011h2v2H4zm4%200h12v2H8zm-4%206h2v2H4zm4%200h12v2H8z%22/%3E%3C/svg%3E"); }
+body.zla-theme .stat-card[data-tile="pending"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%2016.2%204.8%2012l-1.4%201.4L9%2019%2021%207l-1.4-1.4z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%2016.2%204.8%2012l-1.4%201.4L9%2019%2021%207l-1.4-1.4z%22/%3E%3C/svg%3E"); }
+body.zla-theme .stat-card[data-tile="overdue"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202a10%2010%200%201%200%2010%2010A10%2010%200%200%200%2012%202zm0%2018a8%208%200%201%201%208-8%208%208%200%200%201-8%208zm.5-13H11v6l5.2%203.2.8-1.3-4.5-2.7z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202a10%2010%200%201%200%2010%2010A10%2010%200%200%200%2012%202zm0%2018a8%208%200%201%201%208-8%208%208%200%200%201-8%208zm.5-13H11v6l5.2%203.2.8-1.3-4.5-2.7z%22/%3E%3C/svg%3E"); }
+body.zla-theme .stat-card[data-tile="urgent"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M11%204h2v11h-2zm0%2013h2v3h-2z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M11%204h2v11h-2zm0%2013h2v3h-2z%22/%3E%3C/svg%3E"); }
+body.zla-theme .stat-card[data-tile="urgent"]::before { background: var(--zla-magenta-soft); }
+body.zla-theme .stat-card[data-tile="urgent"]::after { background-color: var(--zla-magenta-text); }
+body.zla-theme .stat-card[data-tile="audit-tasks"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%202h6a1%201%200%200%201%201%201v1h2a2%202%200%200%201%202%202v14a2%202%200%200%201-2%202H6a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2h2V3a1%201%200%200%201%201-1zm1%202v2h4V4zm6.3%206.3-5.3%205.3-2.3-2.3-1.4%201.4%203.7%203.7%206.7-6.7z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%202h6a1%201%200%200%201%201%201v1h2a2%202%200%200%201%202%202v14a2%202%200%200%201-2%202H6a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2h2V3a1%201%200%200%201%201-1zm1%202v2h4V4zm6.3%206.3-5.3%205.3-2.3-2.3-1.4%201.4%203.7%203.7%206.7-6.7z%22/%3E%3C/svg%3E"); }
+body.zla-theme .stat-card[data-tile="audit-run"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M8%205v14l11-7z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M8%205v14l11-7z%22/%3E%3C/svg%3E"); }
+body.zla-theme .db-tile[data-db-go="data"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202C7%202%203%203.8%203%206v12c0%202.2%204%204%209%204s9-1.8%209-4V6c0-2.2-4-4-9-4zm0%202c4.4%200%207%201.4%207%202s-2.6%202-7%202-7-1.4-7-2%202.6-2%207-2zm7%2014c0%20.6-2.6%202-7%202s-7-1.4-7-2v-2.3A15%2015%200%200%200%2012%2017a15%2015%200%200%200%207-1.3zm0-5c0%20.6-2.6%202-7%202s-7-1.4-7-2v-2.3A15%2015%200%200%200%2012%2012a15%2015%200%200%200%207-1.3z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202C7%202%203%203.8%203%206v12c0%202.2%204%204%209%204s9-1.8%209-4V6c0-2.2-4-4-9-4zm0%202c4.4%200%207%201.4%207%202s-2.6%202-7%202-7-1.4-7-2%202.6-2%207-2zm7%2014c0%20.6-2.6%202-7%202s-7-1.4-7-2v-2.3A15%2015%200%200%200%2012%2017a15%2015%200%200%200%207-1.3zm0-5c0%20.6-2.6%202-7%202s-7-1.4-7-2v-2.3A15%2015%200%200%200%2012%2012a15%2015%200%200%200%207-1.3z%22/%3E%3C/svg%3E"); }
+body.zla-theme .db-tile[data-db-go="beheer"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202a7%207%200%200%200-7%207c0%205.3%207%2013%207%2013s7-7.7%207-13a7%207%200%200%200-7-7zm0%209.5A2.5%202.5%200%201%201%2014.5%209%202.5%202.5%200%200%201%2012%2011.5z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%202a7%207%200%200%200-7%207c0%205.3%207%2013%207%2013s7-7.7%207-13a7%207%200%200%200-7-7zm0%209.5A2.5%202.5%200%201%201%2014.5%209%202.5%202.5%200%200%201%2012%2011.5z%22/%3E%3C/svg%3E"); }
+body.zla-theme .db-tile[data-db-go="audits"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%202h6a1%201%200%200%201%201%201v1h2a2%202%200%200%201%202%202v14a2%202%200%200%201-2%202H6a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2h2V3a1%201%200%200%201%201-1zm1%202v2h4V4zm6.3%206.3-5.3%205.3-2.3-2.3-1.4%201.4%203.7%203.7%206.7-6.7z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M9%202h6a1%201%200%200%201%201%201v1h2a2%202%200%200%201%202%202v14a2%202%200%200%201-2%202H6a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2h2V3a1%201%200%200%201%201-1zm1%202v2h4V4zm6.3%206.3-5.3%205.3-2.3-2.3-1.4%201.4%203.7%203.7%206.7-6.7z%22/%3E%3C/svg%3E"); }
+body.zla-theme .db-tile[data-db-go="controle"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%205C6.5%205%202.3%208.6%201%2012c1.3%203.4%205.5%207%2011%207s9.7-3.6%2011-7c-1.3-3.4-5.5-7-11-7zm0%2011a4%204%200%201%201%204-4%204%204%200%200%201-4%204zm0-6a2%202%200%201%200%202%202%202%202%200%200%200-2-2z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%205C6.5%205%202.3%208.6%201%2012c1.3%203.4%205.5%207%2011%207s9.7-3.6%2011-7c-1.3-3.4-5.5-7-11-7zm0%2011a4%204%200%201%201%204-4%204%204%200%200%201-4%204zm0-6a2%202%200%201%200%202%202%202%202%200%200%200-2-2z%22/%3E%3C/svg%3E"); }
+body.zla-theme .db-tile[data-db-go="controle"]::before { background: var(--zla-magenta-soft); }
+body.zla-theme .db-tile[data-db-go="controle"]::after { background-color: var(--zla-magenta-text); }
+body.zla-theme .db-tile[data-db-go="workflow"]::after { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M7%207h10l-3-3%201.4-1.4L21%208l-5.6%205.4L14%2012l3-3H7zm10%2010H7l3%203-1.4%201.4L3%2016l5.6-5.4L10%2012l-3%203h10z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M7%207h10l-3-3%201.4-1.4L21%208l-5.6%205.4L14%2012l3-3H7zm10%2010H7l3%203-1.4%201.4L3%2016l5.6-5.4L10%2012l-3%203h10z%22/%3E%3C/svg%3E"); }
+
+/* Afdelingscode verborgen (punt 7) */
+body.zla-theme .login-code { background: var(--zla-bg); color: var(--zla-anthracite); border: 1px solid var(--zla-card-border); }
+.login-code--masked { letter-spacing: 0.12em; user-select: none; }
+
+/* Vaste onderbalk (punt 9): Home, Audit, Taken, Team, Data. Actief oranje, de rest #9A9DA5 (alleen op antraciet). */
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: grid; grid-template-columns: repeat(5, 1fr);
+  background: #2B2D31; border-top: 1px solid #3C3F45; padding: 4px calc(4px + var(--safe-right)) calc(4px + var(--safe-bottom)) calc(4px + var(--safe-left)); }
+.bottom-nav.hidden { display: none; }
+body.zla-theme .bottom-nav .bottom-nav-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 4px 2px;
+  background: transparent; color: #9A9DA5; border: 0; border-radius: 10px; font-size: 0.75rem; font-weight: 700; line-height: 1.1; }
+body.zla-theme .bottom-nav .bottom-nav-btn .ico { width: 24px; height: 24px; fill: currentColor; }
+@media (hover: hover) { body.zla-theme .bottom-nav .bottom-nav-btn:hover { background: #3C3F45; color: #FFFFFF; } }
+body.zla-theme .bottom-nav .bottom-nav-btn.active { color: #FF7A00; }
+body.zla-theme .bottom-nav .bottom-nav-btn:focus-visible { outline: 2px solid #FF7A00; outline-offset: -2px; }
+@media (min-width: 900px) {
+  .bottom-nav { left: 50%; right: auto; transform: translateX(-50%); width: min(100%, 640px); border-radius: 16px 16px 0 0; }
+}
+body.print-mode .bottom-nav { display: none; }
+@media print { .bottom-nav { display: none !important; } }
+@media print, (prefers-contrast: more), (forced-colors: active) {
+  body.zla-theme { background-image: none; }
+}
+
+/* V4.2: op 390px moet de kop (woordmerk + menu + Naar ZL + Uitloggen) in de breedte passen.
+   De algemene regel header h1 { min-width: min-content } + 1.25rem padding per kant liet de uitlogknop
+   van de rechterrand vallen bij een lange menunaam (Medewerkers / Medewerker Toevoegen). */
+@media (max-width: 480px) {
+  body.zla-theme header { padding-left: calc(0.7rem + var(--safe-left)); padding-right: calc(0.7rem + var(--safe-right)); }
+  body.zla-theme header .header-inner { gap: 0.3rem; flex-wrap: nowrap; min-width: 0; }
+  body.zla-theme header h1 { min-width: 0; flex: 0 1 auto; }
+  body.zla-theme .header-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
+  body.zla-theme #admin-controls:not(.hidden) { flex: 1 1 auto; min-width: 0; gap: 0.25rem; justify-content: flex-end; }
+  body.zla-theme header .admin-nav { flex: 1 1 auto; min-width: 0; }
+  body.zla-theme .nav-toggle { min-width: 0; max-width: 100%; padding: 0.4rem 0.45rem; }
+  body.zla-theme #nav-current { min-width: 0; max-width: 4.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.zla-theme header .header-btn { flex-shrink: 0; }
+}

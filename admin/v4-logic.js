@@ -165,7 +165,7 @@ export const DATABASE_TILES = [
 
 export function sectionParent(section) {
   if (DATABASE_SECTIONS.includes(section)) return "database";
-  if (section === "medewerker") return "medewerkers";
+  if (section === "medewerker" || section === "medewerker-nieuw") return "medewerkers";
   if (section === "dashboard") return null;
   return "dashboard";
 }
@@ -173,7 +173,7 @@ export function sectionParent(section) {
 // Menu-item dat "actief" is voor een sectie (onderdelen van Database tonen Database).
 export function menuSectionFor(section) {
   if (DATABASE_SECTIONS.includes(section)) return "database";
-  if (section === "medewerker") return "medewerkers";
+  if (section === "medewerker" || section === "medewerker-nieuw") return "medewerkers";
   return section;
 }
 

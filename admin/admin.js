@@ -63,16 +63,17 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=35";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=35";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=35";
-import { initV3c } from "./v3c.js?v=35";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=35";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=35";
-import { initV41, startV41, addAuthReminderFor } from "./v41.js?v=35";
-import { ASSIGNEE_FIELDS, withoutAssignee, workflowTotals } from "./v41-logic.js?v=35";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=35";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=35";
+} from "./v2.js?v=36";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=36";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=36";
+import { initV3c } from "./v3c.js?v=36";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, hideDepartmentCodes, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=36";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=36";
+import { initV41, startV41, addAuthReminderFor } from "./v41.js?v=36";
+import { HOME_SECTION, shouldGoHomeOnResume, bottomNavKeyFor } from "./v42-logic.js?v=36";
+import { ASSIGNEE_FIELDS, withoutAssignee, workflowTotals } from "./v41-logic.js?v=36";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=36";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=36";
 
 let isAdmin = false;
 let tasks = [];
@@ -188,15 +189,17 @@ function safeStatus(status) {
 }
 
 const SECTION_KEY = "zeiklijst-admin-section";
-const SECTIONS = ["dashboard", "database", "audit", "audits", "beheer", "medewerkers", "medewerker", "taken", "controle", "workflow", "meldingen", "data"];
+const SECTIONS = ["dashboard", "database", "audit", "audits", "beheer", "medewerkers", "medewerker", "medewerker-nieuw", "taken", "controle", "workflow", "meldingen", "data"];
 const SECTION_LABELS = {
-  dashboard: "Dashboard",
+  // V4.2 punt 4: Home, Audit en Medewerkers (menu én paginatitel).
+  dashboard: "Home",
   database: "Database",
-  audit: "Audit lopen",
+  audit: "Audit",
   audits: "Audits",
   beheer: "Locaties",
-  medewerkers: "Overzicht Medewerkers",
+  medewerkers: "Medewerkers",
   medewerker: "Medewerker",
+  "medewerker-nieuw": "Medewerker Toevoegen",
   taken: "Taken",
   controle: "Controle",
   workflow: "Workflow",
@@ -278,7 +281,7 @@ function renderDashboardNav() {
 }
 
 // Hiërarchische terug-functie (eigenaar 12:04): elke weergave heeft een ouder.
-// Hoofdpagina's -> dashboard; medewerkerpagina -> Overzicht Medewerkers;
+// Hoofdpagina's -> Home (dashboard); medewerkerpagina en Medewerker Toevoegen -> Medewerkers;
 // subweergaven (audit-vragen/controle, audit-details, vraag-editor, taakdetail) -> hun pagina.
 // De terugknop van de telefoon/browser doet hetzelfde via één "wacht"-item in de geschiedenis.
 // V4 punt 12: Data, Locaties, Audits, Controle en Workflow hangen onder het Database-dashboard.
@@ -368,9 +371,9 @@ function setupBackButtons() {
 function updateBackLabels() {
   document.querySelectorAll(".back-up[data-back-for]").forEach((btn) => {
     const t = upTarget(btn.dataset.backFor);
-    const text = `← ${t ? t.label : "Dashboard"}`;
+    const text = `← ${t ? t.label : "Home"}`;
     if (btn.textContent !== text) btn.textContent = text;
-    btn.setAttribute("aria-label", `Terug naar ${t ? t.label : "Dashboard"}`);
+    btn.setAttribute("aria-label", `Terug naar ${t ? t.label : "Home"}`);
   });
 }
 
@@ -972,9 +975,13 @@ function applyAuthUi() {
   document.getElementById("login-screen").classList.toggle("hidden", isAdmin);
   document.getElementById("admin-app").classList.toggle("hidden", !isAdmin);
   document.getElementById("admin-controls").classList.toggle("hidden", !isAdmin);
+  const bottomNav = document.getElementById("bottom-nav");
+  if (bottomNav) bottomNav.classList.toggle("hidden", !isAdmin);
+  document.body.classList.toggle("has-bottom-nav", isAdmin);
   if (isAdmin) {
     startListeners();
-    showSection(readStoredSection(), false);
+    // V4.2 punt 3: bij (opnieuw) openen altijd op Home, niet op de laatst bezochte pagina.
+    showSection(HOME_SECTION, false);
   } else {
     closeNav();
   }
@@ -1098,6 +1105,11 @@ function setupUi() {
   const relocateBtn = document.getElementById("relocate-btn");
   if (relocateBtn) relocateBtn.onclick = relocateCurrentTask;
   document.getElementById("add-employee-form").onsubmit = addEmployee;
+  // V4.2 punt 6: Medewerker Toevoegen is een eigen pagina.
+  document.getElementById("add-employee-open").onclick = () => showSection("medewerker-nieuw");
+  document.getElementById("add-employee-cancel").onclick = () => { document.getElementById("employee-name").value = ""; showSection("medewerkers"); };
+  setupBottomNav();
+  setupResumeHome();
   document.getElementById("seed-employees-btn").onclick = () => seedEmployees();
   const bulkBtn = document.getElementById("bulk-startcodes-btn");
   if (bulkBtn) bulkBtn.onclick = () => issueStartCodesForAllActive();
@@ -1678,9 +1690,37 @@ function describeRecurrence(template) {
   return "Herhalend";
 }
 
-function readStoredSection() {
-  const stored = localStorage.getItem(SECTION_KEY);
-  return SECTIONS.includes(stored) ? stored : "dashboard";
+// V4.2 punt 3: de laatst bezochte pagina wordt niet meer onthouden (oude sleutel opruimen).
+try { localStorage.removeItem(SECTION_KEY); } catch { /* geen opslag */ }
+
+// Terug uit de achtergrond na lange afwezigheid: naar Home, behalve midden in een audit of formulier.
+let hiddenSince = 0;
+function setupResumeHome() {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenSince = Date.now(); return; }
+    const away = hiddenSince ? Date.now() - hiddenSince : 0;
+    hiddenSince = 0;
+    if (!isAdmin || currentSection === HOME_SECTION) return;
+    if (shouldGoHomeOnResume(away, isAppBusy() || empDashDirty)) showSection(HOME_SECTION, false);
+  });
+}
+
+// V4.2 punt 9: vaste onderbalk (Home, Audit, Taken, Team, Data).
+function setupBottomNav() {
+  document.querySelectorAll("#bottom-nav [data-bottom-nav]").forEach((btn) => {
+    btn.onclick = () => showSection(btn.dataset.section);
+  });
+}
+function updateBottomNav(section) {
+  const nav = document.getElementById("bottom-nav");
+  if (!nav) return;
+  const key = bottomNavKeyFor(section);
+  nav.querySelectorAll("[data-bottom-nav]").forEach((btn) => {
+    const on = btn.dataset.bottomNav === key;
+    btn.classList.toggle("active", on);
+    if (on) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
 }
 
 function toggleNav() {
@@ -1705,7 +1745,7 @@ function showSection(name, persist = true, options = {}) {
   formDirty = false;
   const section = SECTIONS.includes(name) ? name : "dashboard";
   currentSection = section;
-  if (persist) localStorage.setItem(SECTION_KEY, section);
+  void persist; // V4.2 punt 3: niet meer bewaren
   if (options.filters) {
     // B1 (v3a): doorklikken begint met de standaardfilters; alleen het doelfilter wordt gezet.
     taskFilters = { ...defaultTaskFilters(), ...options.filters };
@@ -1721,6 +1761,13 @@ function showSection(name, persist = true, options = {}) {
     else btn.removeAttribute("aria-current");
   });
   closeNav();
+  updateBottomNav(section);
+  document.body.dataset.section = section;
+  if (section !== "medewerkers") hideDepartmentCodes(); // V4.2 punt 7: weer verbergen bij het verlaten van het overzicht
+  if (section === "medewerker-nieuw") {
+    setAddEmployeeError("");
+    setTimeout(() => { const f = document.getElementById("employee-name"); if (f) f.focus(); }, 30);
+  }
   if (section === "taken" && options.filters) {
     openFold("takenlijst");
     renderTasks();
@@ -2410,7 +2457,7 @@ function employeeItem(emp) {
         ${emp.active ? dom`<button type="button" data-act="code" title="Startcode (7 dagen geldig, eenmalig)">${hasPin ? "Pincode resetten (startcode)" : "Startcode maken"}</button>` : ""}
         ${open ? dom`<button type="button" class="secondary" data-act="show-code">Code tonen</button>` : ""}
         ${open ? dom`<button type="button" class="secondary" data-act="delete-code">Code verwijderen</button>` : ""}
-        <button type="button" class="secondary" data-act="dash">Openen (startcode, pincode, gegevens)</button>
+        <button type="button" class="secondary" data-act="dash">Openen (startcode, pincode, afdeling)</button>
         <button type="button" class="secondary" data-act="rename">Hernoemen</button>
         <button type="button" class="secondary" data-act="toggle">${emp.active ? "Deactiveren" : "Activeren"}</button>
         <button type="button" class="danger" data-act="delete">Verwijderen</button>
@@ -2445,27 +2492,39 @@ function employeeItem(emp) {
   return frag;
 }
 
+function setAddEmployeeError(message) {
+  const el = document.getElementById("add-employee-error");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("hidden", !message);
+}
+
 async function addEmployee(event) {
   event.preventDefault();
   const name = document.getElementById("employee-name").value.trim();
-  if (!name) return;
+  if (!name) { setAddEmployeeError("Vul een naam in."); return; }
   const conflict = findNameConflict(name);
   if (conflict) {
-    showToast(conflict);
+    setAddEmployeeError(conflict);
     return;
   }
   const id = employeeSlug(name);
   if (employees.some((e) => e.id === id)) {
-    showToast("Deze medewerker bestaat al.");
+    setAddEmployeeError("Deze medewerker bestaat al.");
     return;
   }
+  setAddEmployeeError("");
   const emp = { id, name, active: true, createdAt: new Date().toISOString(), pinVersion: 0 };
   const ok = await safeWrite(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, "employees", id), { name: emp.name, active: true, createdAt: emp.createdAt, pinVersion: 0 }, { merge: true });
     await batch.commit();
   });
-  if (ok) document.getElementById("employee-name").value = "";
+  if (ok) {
+    document.getElementById("employee-name").value = "";
+    showToast(`${emp.name} toegevoegd.`, "ok");
+    showSection("medewerkers"); // V4.2 punt 6: na opslaan terug naar het overzicht
+  }
 }
 
 async function seedEmployees() {
@@ -2986,7 +3045,7 @@ setupUi();
 
 // ---- v24: Per medewerker ----------------------------------------------------
 // Eén medewerker kiezen (dropdown) en daar alles voor doen: startcode, pincode resetten,
-// resetverzoeken en extra gegevens (employeeDetails/{id}, alleen admin).
+// resetverzoeken. employeeDetails/{id} wordt alleen nog gelezen (opruimen bij medewerker verwijderen); geen formulier meer (V4.2).
 const DETAIL_LIMITS = { role: 40, department: 40, note: 500 };
 
 function normalizeEmployeeDetails(id, data) {
@@ -3005,22 +3064,8 @@ function setupEmployeeDashboard() {
   const select = document.getElementById("emp-dash-select");
   if (!select) return;
   empDashId = localStorage.getItem(EMP_DASH_KEY) || "";
-  document.getElementById("det-workdays").replaceChildren(...WEEKDAYS.map((day) => dom`
-    <label>
-      <input type="checkbox" value="${day.value}" aria-label="${day.long}">
-      <span>${day.short}</span>
-    </label>`));
   select.onchange = () => selectEmployeeDashboard(select.value);
-  const form = document.getElementById("emp-details-form");
-  form.onsubmit = saveEmployeeDetails;
-  form.addEventListener("input", () => {
-    empDashDirty = true;
-    updateNoteCount();
-  });
-  document.getElementById("det-revert").onclick = () => {
-    empDashDirty = false;
-    fillDetailsForm(true);
-  };
+  // V4.2 punt 8: geen formulier "Extra gegevens" meer (Functie, Afdeling, Werkdagen, Notitie). De data blijft in Firestore.
 }
 
 async function selectEmployeeDashboard(id) {
@@ -3081,7 +3126,7 @@ function renderEmployeeDashboard() {
   renderEmpDashStatus(emp);
   renderProfileCard(emp);
   renderEmpDashResets(emp);
-  fillDetailsForm(empDashFormFor !== emp.id);
+  empDashFormFor = emp.id;
 }
 
 function renderEmpDashStatus(emp) {
@@ -3162,76 +3207,3 @@ function renderEmpDashResets(emp) {
   if (go) go.onclick = () => showSection("medewerkers");
 }
 
-function fillDetailsForm(force = false) {
-  const emp = employees.find((e) => e.id === empDashId);
-  if (!emp) return;
-  if (!force && empDashDirty) return; // niet over invoer heen schrijven
-  const d = employeeDetails.get(emp.id) || normalizeEmployeeDetails(emp.id, {});
-  document.getElementById("det-role").value = d.role;
-  document.getElementById("det-department").value = d.department;
-  document.getElementById("det-note").value = d.note;
-  document.querySelectorAll("#det-workdays input").forEach((input) => {
-    input.checked = d.workdays.includes(Number(input.value));
-  });
-  document.getElementById("det-updated").textContent = d.updatedAt ? `Laatst opgeslagen: ${formatDateTime(d.updatedAt)}` : "Nog geen gegevens opgeslagen.";
-  setDetailsError("");
-  updateNoteCount();
-  empDashFormFor = emp.id;
-  empDashDirty = false;
-}
-
-function updateNoteCount() {
-  const note = document.getElementById("det-note");
-  const count = document.getElementById("det-note-count");
-  if (note && count) count.textContent = `${note.value.length}/${DETAIL_LIMITS.note}`;
-}
-
-function setDetailsError(message) {
-  const el = document.getElementById("det-error");
-  el.textContent = message;
-  el.classList.toggle("hidden", !message);
-}
-
-// Leest het formulier en controleert dezelfde regels als firestore.rules. Leeg = weglaten.
-function readDetailsForm() {
-  const payload = {};
-  const role = document.getElementById("det-role").value.trim();
-  if (role) {
-    if (role.length > DETAIL_LIMITS.role) return { error: `Functie mag maximaal ${DETAIL_LIMITS.role} tekens zijn.` };
-    payload.role = role;
-  }
-  const department = document.getElementById("det-department").value.trim();
-  if (department) {
-    if (department.length > DETAIL_LIMITS.department) return { error: `Afdeling mag maximaal ${DETAIL_LIMITS.department} tekens zijn.` };
-    payload.department = department;
-  }
-  const days = [...document.querySelectorAll("#det-workdays input:checked")].map((i) => Number(i.value));
-  if (days.length) payload.workdays = [...new Set(days)].sort((a, b) => a - b);
-  const note = document.getElementById("det-note").value.trim();
-  if (note) {
-    if (note.length > DETAIL_LIMITS.note) return { error: `Notitie mag maximaal ${DETAIL_LIMITS.note} tekens zijn.` };
-    payload.note = note;
-  }
-  return { payload };
-}
-
-async function saveEmployeeDetails(event) {
-  event.preventDefault();
-  const emp = employees.find((e) => e.id === empDashId);
-  if (!emp) return;
-  const { payload, error } = readDetailsForm();
-  if (error) {
-    setDetailsError(error);
-    return;
-  }
-  setDetailsError("");
-  const btn = document.getElementById("det-save");
-  btn.disabled = true;
-  // set zonder merge: lege velden verdwijnen, de regels staan alleen deze velden toe.
-  const ok = await safeWrite(() => setDoc(doc(db, "employeeDetails", emp.id), { ...payload, updatedAt: serverTimestamp() }));
-  btn.disabled = false;
-  if (ok) {
-    empDashDirty = false;
-    showToast(`Gegevens van ${emp.name} opgeslagen.`, "ok");
-  }
-}
