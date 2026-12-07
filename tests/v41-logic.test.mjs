@@ -85,7 +85,7 @@ t("p8: herinnering toevoegen/ontdubbelen/weghalen", (() => { let l = L.addAuthRe
 t("p8: na verwijderen herinnering + dialoog", /addAuthReminderFor\(id\)/.test(admin) && /Nog te doen in de Firebase-console/.test(v41) && !/name/.test(read("admin/v41-logic.js").match(/export function addAuthReminder[\s\S]*?\n\}/)[0]));
 
 // Versie
-t("versie 36 + sw cachet v41-bestanden", /ZEIKLIJST_ADMIN_VERSION = 36/.test(read("admin/version.js")) && /"\.\/v41\.js"/.test(read("admin/sw.js")) && /"\.\/v41-logic\.js"/.test(read("admin/sw.js")));
+t("versie 37 + sw cachet v41-bestanden", /ZEIKLIJST_ADMIN_VERSION = 37/.test(read("admin/version.js")) && /"\.\/v41\.js"/.test(read("admin/sw.js")) && /"\.\/v41-logic\.js"/.test(read("admin/sw.js")));
 
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

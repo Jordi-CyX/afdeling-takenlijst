@@ -18,18 +18,18 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, localDateKey, amsterdamDateKey, formatDate, formatDateTime } from "../shared.js";
-import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=36";
-import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=36";
+import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=37";
+import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=37";
 import {
   DEFAULT_VARIANT_ID, VARIANT_NAME_MAX, RANBY_MAX, CUSTOM_TASK_TEXT_MAX,
   variantIdOf, normalizeVariant, mergeVariants, previousSameVariant, compareRows, cleanCustomTask, customTaskTitle
-} from "./v3a-logic.js?v=36";
-import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=36";
-import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=36";
-import { applyFolds } from "./v3c.js?v=36";
-import { compareDelta, deltaText } from "./v4-logic.js?v=36";
-import { canOfferDelete, locationReferences, locationsWithout, sanitizeBackupDoc } from "./v41-logic.js?v=36";
-import { BLOCKING_REF_KEYS, auditRemovalPlan, activeAuditUses, deleteLocationMessage } from "./v42-logic.js?v=36";
+} from "./v3a-logic.js?v=37";
+import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=37";
+import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=37";
+import { applyFolds } from "./v3c.js?v=37";
+import { compareDelta, deltaText } from "./v4-logic.js?v=37";
+import { canOfferDelete, locationReferences, locationsWithout, sanitizeBackupDoc } from "./v41-logic.js?v=37";
+import { BLOCKING_REF_KEYS, auditRemovalPlan, activeAuditUses, deleteLocationMessage } from "./v42-logic.js?v=37";
 
 let ctx = null;
 let locationsDoc = null; // { items } of null (nog niet aangemaakt)

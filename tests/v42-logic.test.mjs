@@ -1,4 +1,4 @@
-// V4.2 (ZLA admin v36): pure logica van admin/v42-logic.js + v41-logic.js (anonimiseren) + statische checks. Geen Firebase.
+// V4.2 (ZLA admin v36/v37): pure logica van admin/v42-logic.js + v41-logic.js (anonimiseren) + statische checks. Geen Firebase.
 // Draai: node tests/v42-logic.test.mjs
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -126,8 +126,17 @@ const rulesMain = execFileSync("git", ["show", "origin/main:firestore.rules"], {
 t("p8: firestore.rules ongewijzigd t.o.v. main (employeeDetails-regels blijven)", rulesMain === rules && /match \/employeeDetails\/\{employeeId\}/.test(rules));
 
 // ---------- Punt 9 ----------
+// styles.css is van ZL: de admin-commits mogen het niet wijzigen. Na een merge met origin/v42-zl (ZL v26 wijzigt styles.css) moet dit nog steeds kloppen:
+// geen niet-merge-commit op deze branch raakt styles.css, behalve commits die ook in origin/v42-zl zitten, en de werkmap is schoon.
+const gitIn = (args) => execFileSync("git", args, { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" }).trim();
+function stylesUntouchedByAdmin() {
+  if (gitIn(["diff", "HEAD", "--", "styles.css"]) !== "") return false;
+  const commits = gitIn(["log", "--no-merges", "--format=%H", "origin/main..HEAD", "--", "styles.css"]).split("\n").filter(Boolean);
+  return commits.every((c) => { try { execFileSync("git", ["merge-base", "--is-ancestor", c, "origin/v42-zl"], { cwd: new URL("..", import.meta.url).pathname }); return true; } catch { return false; } });
+}
+
 const theme = css.slice(css.indexOf("V4.2 punt 9"));
-t("p9: thema alleen onder body.zla-theme; styles.css en --bg-stripes ongewijzigd", /<body class="zla-theme">/.test(html) && !/^\s*:root/m.test(theme) && !/--bg-stripes:/.test(css) && execFileSync("git", ["diff", "origin/main", "--", "styles.css"], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" }) === "");
+t("p9: thema alleen onder body.zla-theme; styles.css en --bg-stripes ongewijzigd", /<body class="zla-theme">/.test(html) && !/^\s*:root/m.test(theme) && !/--bg-stripes:/.test(css) && stylesUntouchedByAdmin());
 t("p9: kleuren uit het ontwerp + ZL-contrastkleuren", ["#2B2D31", "#F4F4F5", "#E3E3E6", "#DADBDF", "#FF7A00", "#D6007F", "#9A9DA5", "#B84F00", "#A64500", "#A8005A", "#8A8D95", "#6B6E76"].every((c) => theme.includes(c)));
 t("p9: streeppatroon exact als ZL v42", theme.includes("repeating-linear-gradient(45deg, transparent 0 13px, #E3E3E6 13px 18.4px)"));
 t("p9: tekst op oranje knoppen antraciet, nooit wit", /body\.zla-theme button \{ background: var\(--zla-orange\); color: var\(--zla-anthracite\); \}/.test(theme) && !/background: var\(--zla-orange\)[^}]*color: #FFFFFF/i.test(theme));
@@ -146,8 +155,18 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
 const pairs = [["#2B2D31", "#FF7A00"], ["#B84F00", "#FFFFFF"], ["#A64500", "#FFF1E3"], ["#A8005A", "#FCE3F0"], ["#FFFFFF", "#D6007F"], ["#9A9DA5", "#2B2D31"], ["#6B6E76", "#FFFFFF"], ["#FF7A00", "#2B2D31"], ["#1E7A43", "#E6F6EC"]];
 t("p9: contrast van alle tekstparen >= 4.5:1", pairs.every(([a, b]) => ratio(a, b) >= 4.5));
 
+// ---------- Fout: medewerker verwijderen met audit-ranBy ----------
+import { anonymizePlan, ANON_NAME } from "../admin/v4-logic.js";
+const apl = anonymizePlan("e1", "Naam4", { audits: [{ id: "a1", ranBy: "naam4" }, { id: "a2", ranBy: "Ander" }] }, { ts: "TS" });
+t("fout: audit-ranBy-update bij medewerker verwijderen draagt updatedAt (de regels eisen dat)", apl.length === 1 && eq(apl[0], { col: "audits", id: "a1", update: { ranBy: ANON_NAME, updatedAt: "TS" } }));
+
+// ---------- v37: kleine fixes ----------
+t("v37: manifest theme_color #2B2D31 (gelijk aan index.html)", /"theme_color": "#2B2D31"/.test(read("admin/manifest.webmanifest")) && /name="theme-color" content="#2b2d31"/i.test(html));
+t("v37: kop op 390px: menunaam volledig (geen ellipsis, mag wrappen), woordmerk kleiner, bedieningsrij blijft op één regel", /#nav-current \{[^}]*overflow: visible; text-overflow: clip; white-space: normal/.test(css) && /body\.zla-theme header h1 \{ font-size: 0\.85rem/.test(css) && /#admin-controls:not\(\.hidden\) \{ flex-wrap: nowrap; \}/.test(css));
+t("v37: snelknoppen Home: oranje pil zonder zwarte rand", /body\.zla-theme \.dashboard-nav \.dash-nav-btn,[^}]*border: 0; border-radius: 999px/.test(css));
+
 // ---------- Versie ----------
-t("versie 36 + sw cachet v42-logic.js", /ZEIKLIJST_ADMIN_VERSION = 36/.test(read("admin/version.js")) && /"\.\/v42-logic\.js"/.test(sw) && !/\?v=35/.test(html + admin + v2 + v4 + v41));
+t("versie 37 + sw cachet v42-logic.js", /ZEIKLIJST_ADMIN_VERSION = 37/.test(read("admin/version.js")) && /"\.\/v42-logic\.js"/.test(sw) && !/\?v=3[0-6]/.test(html + admin + v2 + v4 + v41) && /\?v=37/.test(html));
 
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

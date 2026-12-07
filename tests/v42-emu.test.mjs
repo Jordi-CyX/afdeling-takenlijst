@@ -8,6 +8,7 @@ import "firebase/compat/firestore";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { retentionPlan, retentionSummary, locationsWithout, locationReferences, canOfferDelete, ANON_LABEL, ANON_CLAIM_ID } from "../admin/v41-logic.js";
+import { anonymizePlan, ANON_NAME } from "../admin/v4-logic.js";
 import { auditRemovalPlan, activeAuditUses, BLOCKING_REF_KEYS } from "../admin/v42-logic.js";
 
 const RULES = readFileSync(fileURLToPath(new URL("../firestore.rules", import.meta.url)), "utf8");
@@ -158,6 +159,35 @@ await t("p2: tweede run heeft niets meer te doen", async () => {
 });
 await t("p2: vrijgegeven taak kan door staff weer opgepakt worden", async () => {
   await assertSucceeds(S().doc("tasks/t-open").update({ claimedBy: { employeeId: "emp-staff", name: "Staff" }, claimedAt: ST() }));
+});
+
+// ---------- Fout 7-12: medewerker verwijderen met audit-ranBy op zijn naam ----------
+await t("medewerker verwijderen: ranBy-anonimisering MET updatedAt slaagt (na de fix)", async () => {
+  await base();
+  await seed((db) => db.doc("audits/a-naam").set(audit({ ranBy: "Staff" })));
+  const db = A();
+  const plan = anonymizePlan("emp-staff", "Staff", { audits: plain(await db.collection("audits").get()) }, { ts: ST() });
+  if (plan.length !== 1 || !("updatedAt" in plan[0].update)) throw new Error("plan zonder updatedAt: " + JSON.stringify(Object.keys(plan[0] ? plan[0].update : {})));
+  await assertSucceeds(commit(db, plan));
+  await seed(async (sdb) => { const a = (await sdb.doc("audits/a-naam").get()).data(); if (a.ranBy !== ANON_NAME || a.sections[0].locationId !== "pad-2") throw new Error("audit onjuist"); });
+});
+await t("medewerker verwijderen: dezelfde schrijfactie ZONDER updatedAt (oude fout) weigeren de regels", async () => {
+  await base();
+  await seed((db) => db.doc("audits/a-naam").set(audit({ ranBy: "Staff" })));
+  const db = A();
+  const plan = anonymizePlan("emp-staff", "Staff", { audits: plain(await db.collection("audits").get()) }, { ts: ST() }).map((o) => { const u = { ...o.update }; delete u.updatedAt; return { ...o, update: u }; });
+  await assertFails(commit(db, plan));
+});
+await t("medewerker verwijderen: hele plan (taak, audit, sluitcheck) in één keer onder de regels", async () => {
+  await base();
+  await seed(async (db) => {
+    await db.doc("audits/a-naam").set(audit({ ranBy: "staff" }));
+    await db.doc("tasks/t-x").set({ title: "T", description: "", status: "open", createdAt: iso(), photos: [], locationId: "pad-1", createdByName: "Staff", createdByEmployeeId: "emp-staff" });
+  });
+  const db = A();
+  const plan = anonymizePlan("emp-staff", "Staff", { tasks: plain(await db.collection("tasks").get()), audits: plain(await db.collection("audits").get()) }, { ts: ST() });
+  if (!plan.some((o) => o.col === "audits") || !plan.some((o) => o.col === "tasks")) throw new Error("plan onvolledig");
+  await assertSucceeds(commit(db, plan));
 });
 
 await env.cleanup();

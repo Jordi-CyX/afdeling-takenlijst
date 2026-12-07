@@ -122,7 +122,7 @@ export function anonymizePlan(employeeId, name, { tasks = [], completions = [], 
   }
   for (const c of completions) if (c.employeeId === employeeId && c.name && c.name !== ANON_NAME) out.push({ col: "taskCompletions", id: c.id, update: { name: ANON_NAME } });
   for (const r of reports) if (r.employeeId === employeeId && r.employeeName && r.employeeName !== ANON_NAME) out.push({ col: "reports", id: r.id, update: { employeeName: ANON_NAME } });
-  for (const a of audits) if (same(a.ranBy)) out.push({ col: "audits", id: a.id, update: { ranBy: ANON_NAME } });
+  for (const a of audits) if (same(a.ranBy)) out.push({ col: "audits", id: a.id, update: { ranBy: ANON_NAME, updatedAt: ts } });
   for (const c of closingChecks) {
     const u = {};
     for (const [itemId, v] of Object.entries(c.items || {})) if (v && v.by === employeeId) u[`items.${itemId}.by`] = ANON_ID;

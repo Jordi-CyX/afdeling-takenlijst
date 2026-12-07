@@ -1,4 +1,4 @@
-// V4.2 (ZLA v36): de ECHTE admin-app in headless Chrome tegen de lokale emulators (demo-project, nep-gegevens).
+// V4.2 (ZLA v37): de ECHTE admin-app in headless Chrome tegen de lokale emulators (demo-project, nep-gegevens).
 // Test op 390 en 1280 breed + screenshots op 390 (Home, Audit, Medewerkers, Medewerker Toevoegen, Database).
 // Draai (in tests/): npx firebase emulators:exec --config firebase.v42ui.json --only firestore,auth --project demo-zeiklijst "node v42-ui-browser.mjs [uitvoermap]"
 // Geen productie, geen echte namen of codes; het testwachtwoord wordt per run willekeurig gemaakt en nergens opgeslagen.
@@ -101,12 +101,16 @@ await cdp("Page.enable"); await cdp("Runtime.enable");
 
 const results = [];
 const t = (name, ok, extra = "") => results.push([ok ? "PASS" : "FAIL", name, ok ? "" : extra].filter(Boolean));
-const shot = async (file) => { if (!OUT) return; mkdirSync(OUT, { recursive: true }); await js("window.scrollTo(0,0)"); await sleep(250); const r = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(path.join(OUT, file), Buffer.from(r.data, "base64")); };
+const shot = async (file, full = false) => { if (!OUT) return; mkdirSync(OUT, { recursive: true }); await js("window.scrollTo(0,0)"); await sleep(250); const H = full ? await js("return document.documentElement.scrollHeight") : 0; const W = await js("return innerWidth"); const r = await cdp("Page.captureScreenshot", full ? { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: W, height: H, scale: 1 } } : { format: "png" }); writeFileSync(path.join(OUT, file), Buffer.from(r.data, "base64")); };
 const visible = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return e && !e.closest(".hidden") && e.getClientRects().length > 0; })()`;
 const fit = (w) => js(`const wide = [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); const pr = e.parentElement && e.parentElement.getBoundingClientRect(); return r.width && r.right > ${w} + 1 && !e.closest(".hidden") && !e.closest("#bottom-nav") && !(pr && pr.right > ${w} + 1); }).slice(0, 6).map((e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + "." + [...e.classList].join(".") + ":" + Math.round(e.getBoundingClientRect().right));
   const lo = document.getElementById("logout-btn"), lr = lo ? lo.getBoundingClientRect() : { left: 0, right: 0, width: 0 };
   return { iw: innerWidth, sw: document.documentElement.scrollWidth, wide, logoutVisible: lr.width >= 44 && lr.left >= 0 && lr.right <= ${w} + 0.5, logoutRight: Math.round(lr.right) }`);
 const fits = (f, w) => f.iw === w && f.sw <= w && f.wide.length === 0 && f.logoutVisible;
+const titleFull = (expected) => js(`const c = document.getElementById("nav-current"), tg = document.getElementById("nav-toggle"), cr = c.getBoundingClientRect(), tr = tg.getBoundingClientRect(), cs = getComputedStyle(c);
+  const range = document.createRange(); range.selectNodeContents(c); const words = [...c.textContent.trim().split(/\\s+/)];
+  return { text: c.textContent.trim(), clipped: c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1, ellipsis: cs.textOverflow === "ellipsis" && c.scrollWidth > c.clientWidth, inside: cr.left >= tr.left - 0.5 && cr.right <= tr.right + 0.5 && cr.bottom <= tr.bottom + 0.5, h: Math.round(tr.height), rowOk: (() => { const lo = document.getElementById('logout-btn').getBoundingClientRect(); return lo.top < tr.bottom && tr.top < lo.bottom; })(), markOk: (() => { const m = document.querySelector('h1 .wordmark'), mr = m.getBoundingClientRect(), a = document.querySelector('.header-actions').getBoundingClientRect(), h1 = document.querySelector('header h1'); return mr.right <= a.left + 0.5 && h1.scrollWidth <= h1.clientWidth + 1 && mr.right <= h1.getBoundingClientRect().right + 0.5; })(), expected: ${JSON.stringify(expected)} }`);
+const titleOk = (r) => r.text === r.expected && !r.clipped && !r.ellipsis && r.inside && r.rowOk && r.markOk;
 const goNav = (key) => js(`document.querySelector('#bottom-nav [data-bottom-nav="${key}"]').click(); return true;`);
 
 for (const [w, h] of [[390, 844], [1280, 900]]) {
@@ -126,6 +130,8 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
       active: n.querySelector('[aria-current="page"]')?.dataset.bottomNav || "", bg: cs.backgroundColor,
       btn: [...n.querySelectorAll(".bottom-nav-btn")].map((b) => getComputedStyle(b).backgroundColor + "/" + getComputedStyle(b).color) }`);
   t(`${tag}: p9 onderbalk vast onderaan, 5 knoppen van >= 44px, past in de breedte`, layout.fixed && Math.abs(layout.bottom - layout.vh) <= 1 && layout.inside && layout.n === 5, JSON.stringify(layout));
+  if (w >= 900) { const b = await js(`return [...document.querySelectorAll("#dashboard-nav .dash-nav-btn")].map((e) => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return { bg: c.backgroundColor, fg: c.color, bw: parseFloat(c.borderTopWidth), radius: parseFloat(c.borderTopLeftRadius), h: r.height }; })`);
+    t(`${tag}: v37 snelknoppen Home: oranje pil, tekst antraciet, geen rand`, b.length >= 4 && b.every((x) => x.bg === "rgb(255, 122, 0)" && x.fg === "rgb(43, 45, 49)" && x.bw === 0 && x.radius >= x.h / 2), JSON.stringify(b)); }
   { const f = await fit(w); t(`${tag}: p9 Home past precies in ${w}px (geen element breder)`, fits(f, w), JSON.stringify(f)); }
   t(`${tag}: p9 Home actief in de onderbalk, balk antraciet`, layout.active === "home" && layout.bg === "rgb(43, 45, 49)", JSON.stringify(layout));
   t(`${tag}: p9 onderbalk-knoppen transparant, actief oranje #FF7A00, rest #9A9DA5`, layout.btn.every((x, i) => x.startsWith("rgba(0, 0, 0, 0)") && x.endsWith(i === 0 ? "rgb(255, 122, 0)" : "rgb(154, 157, 165)")), JSON.stringify(layout.btn));
@@ -133,7 +139,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     await document.fonts.ready; return { wm: wm.fontFamily, body: b.fontFamily, bg: b.backgroundColor, rubik: document.fonts.check('16px "Rubik Distressed"'), btnBg: bs.backgroundColor, btnFg: bs.color }`);
   t(`${tag}: p9 merk in Rubik Distressed (geladen), rest Arial`, /Rubik Distressed/.test(style.wm) && /^Arial/.test(style.body) && style.rubik, JSON.stringify(style));
   t(`${tag}: p9 achtergrond #F4F4F5`, style.bg === "rgb(244, 245, 246)" || style.bg === "rgb(244, 244, 245)", style.bg);
-  if (w === 390) await shot("v36-home-390.png"); else await shot("v36-home-1280.png");
+  if (w === 390) { await shot("v37-home-390.png"); await shot("v37-home-vol-390.png", true); } else { await shot("v37-home-1280.png"); await shot("v37-home-vol-1280.png", true); }
 
   // Audit (p5)
   await goNav("audit");
@@ -142,7 +148,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     return { title: s.querySelector("h2").textContent.trim(), opts: sel ? sel.options.length : 0, start: st ? st.textContent.trim() : "", go: Boolean(go), ronde: /Ronde:/.test(s.textContent), active: document.querySelector('#bottom-nav [aria-current="page"]')?.dataset.bottomNav, overflow: document.documentElement.scrollWidth - innerWidth }`);
   t(`${tag}: p5 Audit: keuzelijst, Start Audit, knop naar Audits, geen paden-lijst`, au.title === "Audit" && au.opts >= 2 && au.start === "Start Audit" && au.go && !au.ronde && au.active === "audit" && au.overflow <= 0, JSON.stringify(au));
   { const f = await fit(w); t(`${tag}: p9 Audit past precies in ${w}px`, fits(f, w), JSON.stringify(f)); }
-  if (w === 390) await shot("v36-audit-390.png");
+  if (w === 390) await shot("v37-audit-390.png");
   await js(`const b = document.querySelector("#section-audit [data-goto-audits]"); if (b) b.click(); return true;`);
   t(`${tag}: p5 knop opent de bestaande pagina Audits`, await until(`document.body.dataset.section === "audits"`, 5000));
 
@@ -152,10 +158,11 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
   const md = await js(`const s = document.getElementById("section-medewerkers"); const txt = s.textContent;
     return { title: s.querySelector("h2").textContent.trim(), masked: !txt.includes(${JSON.stringify(CODE.slice(0, 4) + "-" + CODE.slice(4))}) && !txt.includes(${JSON.stringify(CODE)}) && txt.includes("••••-••••"), toggles: [...s.querySelectorAll("[data-code-toggle]")].map((b) => b.textContent.trim() + "|" + b.getAttribute("aria-pressed")), addBtn: Boolean(s.querySelector("#add-employee-open")), inlineForm: Boolean(s.querySelector("#add-employee-form")), overflow: document.documentElement.scrollWidth - innerWidth }`);
   t(`${tag}: p4 titel Medewerkers`, md.title === "Medewerkers");
+  if (w < 900) { const r = await titleFull("Medewerkers"); t(`${tag}: v37 kop toont "Medewerkers" volledig (niet afgekapt)`, titleOk(r), JSON.stringify(r)); const f = await fit(w); t(`${tag}: v37 kop Medewerkers: uitlogknop zichtbaar, geen horizontale overflow`, fits(f, w), JSON.stringify(f)); }
   t(`${tag}: p7 afdelingscodes standaard onleesbaar, knop Toon Afdelingscode`, md.masked && md.toggles.length === 2 && md.toggles.every((x) => x === "Toon Afdelingscode|false"), JSON.stringify(md));
   t(`${tag}: p6 alleen knop Medewerker Toevoegen op het overzicht`, md.addBtn && !md.inlineForm && md.overflow <= 0, JSON.stringify(md));
   { const f = await fit(w); t(`${tag}: p9 Medewerkers past precies in ${w}px`, fits(f, w), JSON.stringify(f)); }
-  if (w === 390) await shot("v36-medewerkers-390.png");
+  if (w === 390) await shot("v37-medewerkers-390.png");
   await js(`document.querySelector("#section-medewerkers [data-code-toggle]").click(); return true;`); await sleep(300);
   const shown = await js(`const s = document.getElementById("section-medewerkers"); return { code: s.textContent.includes(${JSON.stringify(CODE.slice(0, 4) + "-" + CODE.slice(4))}), btn: s.querySelector("[data-code-toggle]").textContent.trim() + "|" + s.querySelector("[data-code-toggle]").getAttribute("aria-pressed") }`);
   t(`${tag}: p7 Toon Afdelingscode toont die ene code, knop wordt Verberg`, shown.code && shown.btn === "Verberg Afdelingscode|true", JSON.stringify(shown));
@@ -167,8 +174,9 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
   await until(`document.activeElement && document.activeElement.id === "employee-name"`, 2000);
   const nf = await js(`const s = document.getElementById("section-medewerker-nieuw"); return { title: s.querySelector("h2").textContent.trim(), focus: document.activeElement && document.activeElement.id, active: document.querySelector('#bottom-nav [aria-current="page"]')?.dataset.bottomNav, overflow: document.documentElement.scrollWidth - innerWidth }`);
   t(`${tag}: p6 eigen pagina Medewerker Toevoegen (focus op naam, Team actief)`, np && nf.title === "Medewerker Toevoegen" && nf.focus === "employee-name" && nf.active === "team" && nf.overflow <= 0, JSON.stringify(nf));
+  if (w < 900) { const r = await titleFull("Medewerker Toevoegen"); t(`${tag}: v37 kop toont "Medewerker Toevoegen" volledig (niet afgekapt)`, titleOk(r), JSON.stringify(r)); }
   { const f = await fit(w); t(`${tag}: p9 Medewerker Toevoegen past precies in ${w}px`, fits(f, w), JSON.stringify(f)); }
-  if (w === 390) { await js(`document.activeElement.blur(); return true;`); await shot("v36-medewerker-toevoegen-390.png"); }
+  if (w === 390) { await js(`document.activeElement.blur(); return true;`); await shot("v37-medewerker-toevoegen-390.png"); }
   const newName = w === 390 ? "Medewerker F" : "Medewerker G";
   await js(`document.getElementById("employee-name").value = ${JSON.stringify(newName)}; document.getElementById("add-employee-form").requestSubmit(); return true;`);
   const back = await until(`document.body.dataset.section === "medewerkers" && document.getElementById("employee-list").textContent.includes(${JSON.stringify(newName)})`, 8000);
@@ -182,7 +190,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
   const db = await js(`return { active: document.querySelector('#bottom-nav [aria-current="page"]')?.dataset.bottomNav, tiles: document.querySelectorAll("#section-database [data-db-go]").length, icon: getComputedStyle(document.querySelector('#section-database [data-db-go]'), "::after").maskImage || getComputedStyle(document.querySelector('#section-database [data-db-go]'), "::after").webkitMaskImage, overflow: document.documentElement.scrollWidth - innerWidth }`);
   t(`${tag}: p9 Database: Data actief, tegels met symbool`, db.active === "data" && db.tiles >= 4 && /svg/.test(db.icon || "") && db.overflow <= 0, JSON.stringify(db));
   { const f = await fit(w); t(`${tag}: p9 Database past precies in ${w}px`, fits(f, w), JSON.stringify(f)); }
-  if (w === 390) await shot("v36-database-390.png"); else await shot("v36-database-1280.png");
+  if (w === 390) await shot("v37-database-390.png"); else await shot("v37-database-1280.png");
 
   // contrastkleuren uit ZL v42 in de echte app
   const cc = await js(`const g = (sel, pseudo) => { const e = document.querySelector(sel); return e ? getComputedStyle(e, pseudo || null) : null; };

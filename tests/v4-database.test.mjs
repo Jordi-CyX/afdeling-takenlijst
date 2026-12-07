@@ -20,7 +20,7 @@ t("terugknop via sectionParent (onderdelen → Database)", /sectionParent/.test(
 t("setupDatabasePage koppelt tegels aan showSection", /function setupDatabasePage\(\)[\s\S]{0,200}data-db-go[\s\S]{0,120}showSection/.test(admin));
 t("db-controle-badge wordt bijgewerkt", /db-controle-badge/.test(admin));
 t("v4-roots aanwezig (beheer, login, bulk)", /id="v4-beheer-root"/.test(html) && /id="v4-login-root"/.test(html) && /id="bulk-bar"/.test(html));
-t("versie 36 overal (v4.2)", /ZEIKLIJST_ADMIN_VERSION = 36/.test(read("admin/version.js")) && !/\?v=3[0-5]"/.test(html + admin + v2 + v4));
+t("versie 37 overal (v4.2)", /ZEIKLIJST_ADMIN_VERSION = 37/.test(read("admin/version.js")) && !/\?v=3[0-6]"/.test(html + admin + v2 + v4));
 const cols = (v2.match(/BACKUP_COLLECTIONS = \[([\s\S]*?)\];/) || ["", ""])[1];
 t("ruwe back-up bevat closingChecklists, closingChecks, floorPlans, taskGone", ["closingChecklists", "closingChecks", "floorPlans", "taskGone"].every((c) => cols.includes(`"${c}"`)));
 t("ruwe back-up leest geen loginLookup/loginAccess/startCodes (v4.1: via sanitizeBackupDoc)", !/"loginLookup"|"loginAccess"|"startCodes"/.test(cols) && /sanitizeBackupDoc\(name, d\.id, d\.data\(\)\)/.test(v2));
@@ -34,7 +34,7 @@ t("goedkeuren controleert status opnieuw na bevestiging", /approveEligible\(task
 t("Afgerond-tegel legt uit dat goedgekeurde taken niet meetellen", /Goedgekeurde taken tellen niet mee \(verwijderd\)/.test(html));
 t("punt 15: --bg-stripes alleen in styles.css, exacte ZL-waarde", /--bg-stripes:\s*repeating-linear-gradient\(45deg, transparent 0 14px, rgba\(0,0,0,\.035\) 14px 20px\)/.test(read("styles.css")) && !/--bg-stripes:/.test(read("admin/admin.css")));
 t("punt 15: strepen uit bij contrast", /prefers-contrast:\s*more/.test(read("styles.css")) && /prefers-contrast:\s*more/.test(read("admin/admin.css")));
-t("punt 16: ZLA-iconen Rubik Distressed, #F99D27, cache v36", /rubik-distressed/.test(read("admin/icon-src/build-icons.py")) && /#F99D27/.test(read("admin/icon-src/build-icons.py")) && /ZEIKLIJST_ADMIN_VERSION = 36/.test(read("admin/version.js")) && /icon-512\.png\?v=36/.test(read("admin/manifest.webmanifest")));
+t("punt 16: ZLA-iconen Rubik Distressed, #F99D27, cache v37", /rubik-distressed/.test(read("admin/icon-src/build-icons.py")) && /#F99D27/.test(read("admin/icon-src/build-icons.py")) && /ZEIKLIJST_ADMIN_VERSION = 37/.test(read("admin/version.js")) && /icon-512\.png\?v=37/.test(read("admin/manifest.webmanifest")));
 for (const r of results) console.log(r.join(" | "));
 
 const pass = results.filter((r) => r[0] === "PASS").length;

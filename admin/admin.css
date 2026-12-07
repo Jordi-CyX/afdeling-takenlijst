@@ -1606,3 +1606,21 @@ body.print-mode .bottom-nav { display: none; }
   body.zla-theme #nav-current { min-width: 0; max-width: 4.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.zla-theme header .header-btn { flex-shrink: 0; }
 }
+
+/* V4.2 (admin v37): kop op 390px met volledige paginanaam (Medewerkers, Medewerker Toevoegen), geen afkapping met …
+   De menunaam mag over twee regels, het woordmerk is iets kleiner, de badges mogen onder de naam komen. */
+@media (max-width: 480px) {
+  body.zla-theme header h1 { font-size: 0.85rem; letter-spacing: 0.03em; }
+  body.zla-theme #admin-controls:not(.hidden) { flex-wrap: nowrap; }
+  body.zla-theme .nav-toggle .nav-badge { min-width: 1.15rem; height: 1.15rem; padding: 0 0.25rem; font-size: 0.68rem; }
+  body.zla-theme .nav-toggle { flex-wrap: wrap; justify-content: center; align-content: center; column-gap: 0.3rem; row-gap: 2px; padding: 0.3rem 0.45rem; }
+  body.zla-theme #nav-current { max-width: 5.6rem; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: normal; word-break: keep-all; font-size: 0.85rem; line-height: 1.1; text-align: left; }
+}
+
+/* V4.2 (admin v37): snelknoppen op Home (alleen zichtbaar vanaf 900px): oranje pillen zonder zwarte rand, zoals de andere knoppen. */
+@media (min-width: 900px) {
+  body.zla-theme .dashboard-nav .dash-nav-btn,
+  body.zla-theme main button.dash-nav-btn { background: var(--zla-orange); color: var(--zla-anthracite); border: 0; border-radius: 999px; padding-left: 1.1rem; padding-right: 1.1rem; }
+  body.zla-theme .dashboard-nav .dash-nav-btn:hover,
+  body.zla-theme .dashboard-nav .dash-nav-btn:focus-visible { background: var(--zla-orange-hover); color: var(--zla-anthracite); }
+}

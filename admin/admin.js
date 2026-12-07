@@ -63,17 +63,17 @@ import {
   v2SubView,
   isV2Busy,
   saveDraftNow
-} from "./v2.js?v=36";
-import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=36";
-import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=36";
-import { initV3c } from "./v3c.js?v=36";
-import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, hideDepartmentCodes, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=36";
-import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=36";
-import { initV41, startV41, addAuthReminderFor } from "./v41.js?v=36";
-import { HOME_SECTION, shouldGoHomeOnResume, bottomNavKeyFor } from "./v42-logic.js?v=36";
-import { ASSIGNEE_FIELDS, withoutAssignee, workflowTotals } from "./v41-logic.js?v=36";
-import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=36";
-import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=36";
+} from "./v2.js?v=37";
+import { initV3a, startV3aListeners, isV3aBusy, claimLine, claimDetailText, removeClaim } from "./v3a.js?v=37";
+import { initV3b, startV3bListeners, isV3bBusy, renderProfileCard, profileBadgeText, profileFor } from "./v3b.js?v=37";
+import { initV3c } from "./v3c.js?v=37";
+import { initV4, startV4Listeners, isV4Busy, applyTiles, urgentBadge, renderBeheerV4, renderLoginCard, hideDepartmentCodes, scheduleLoginSync, lookupIdsFor, allClosingChecks } from "./v4.js?v=37";
+import { sectionParent, menuSectionFor, bulkEligible, bulkConfirmText, chunk, anonymizePlan, matchingResetRequests, ANON_NAME, approveConfirmText, approveEligible, maxGeneratedDate, filterExistingIds, periodTaskId } from "./v4-logic.js?v=37";
+import { initV41, startV41, addAuthReminderFor } from "./v41.js?v=37";
+import { HOME_SECTION, shouldGoHomeOnResume, bottomNavKeyFor } from "./v42-logic.js?v=37";
+import { ASSIGNEE_FIELDS, withoutAssignee, workflowTotals } from "./v41-logic.js?v=37";
+import { makePathComparator, defaultTaskFilters, activeFilterCount, normalizeClaim, displayName } from "./v3a-logic.js?v=37";
+import { decideWaiting, decideReload, makeGuard, readGuard, RELOAD_GUARD_KEY, UPDATE_CHECK_MS, UPDATE_BAR_TEXT, isOwnController, isLoginBusy } from "./update-guard.js?v=37";
 
 let isAdmin = false;
 let tasks = [];

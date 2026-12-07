@@ -8,7 +8,7 @@ import { db, formatDateTime } from "../shared.js";
 import {
   RETENTION_DAYS, RETENTION_RUN_KEY, retentionCutoffMs, retentionPlan, retentionSummary, retentionDue,
   AUTH_REMINDER_KEY, authSearchTerm, addAuthReminder, removeAuthReminder
-} from "./v41-logic.js?v=36";
+} from "./v41-logic.js?v=37";
 
 let ctx = null;
 let running = false;
