@@ -111,7 +111,7 @@ const titleFull = (expected) => js(`const c = document.getElementById("nav-curre
   const range = document.createRange(); range.selectNodeContents(c); const words = [...c.textContent.trim().split(/\\s+/)];
   return { text: c.textContent.trim(), clipped: c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1, ellipsis: cs.textOverflow === "ellipsis" && c.scrollWidth > c.clientWidth, inside: cr.left >= tr.left - 0.5 && cr.right <= tr.right + 0.5 && cr.bottom <= tr.bottom + 0.5, h: Math.round(tr.height), rowOk: (() => { const lo = document.getElementById('logout-btn').getBoundingClientRect(); return lo.top < tr.bottom && tr.top < lo.bottom; })(), markOk: (() => { const m = document.querySelector('h1 .wordmark'), mr = m.getBoundingClientRect(), a = document.querySelector('.header-actions').getBoundingClientRect(), h1 = document.querySelector('header h1'); return mr.right <= a.left + 0.5 && h1.scrollWidth <= h1.clientWidth + 1 && mr.right <= h1.getBoundingClientRect().right + 0.5; })(), expected: ${JSON.stringify(expected)} }`);
 const titleOk = (r) => r.text === r.expected && !r.clipped && !r.ellipsis && r.inside && r.rowOk && r.markOk;
-const goNav = (key) => js(`document.querySelector('#bottom-nav [data-bottom-nav="${key}"]').click(); return true;`);
+const goNav = async (key) => { await until(`document.querySelector('#bottom-nav [data-bottom-nav="${key}"]')`, 15000); return js(`document.querySelector('#bottom-nav [data-bottom-nav="${key}"]').click(); return true;`); };
 
 for (const [w, h] of [[390, 844], [1280, 900]]) {
   const tag = `${w}`;
@@ -163,12 +163,14 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
   t(`${tag}: p6 alleen knop Medewerker Toevoegen op het overzicht`, md.addBtn && !md.inlineForm && md.overflow <= 0, JSON.stringify(md));
   { const f = await fit(w); t(`${tag}: p9 Medewerkers past precies in ${w}px`, fits(f, w), JSON.stringify(f)); }
   if (w === 390) await shot("v37-medewerkers-390.png");
+  await until(`document.querySelector("#section-medewerkers [data-code-toggle]")`, 15000);
   await js(`document.querySelector("#section-medewerkers [data-code-toggle]").click(); return true;`); await sleep(300);
   const shown = await js(`const s = document.getElementById("section-medewerkers"); return { code: s.textContent.includes(${JSON.stringify(CODE.slice(0, 4) + "-" + CODE.slice(4))}), btn: s.querySelector("[data-code-toggle]").textContent.trim() + "|" + s.querySelector("[data-code-toggle]").getAttribute("aria-pressed") }`);
   t(`${tag}: p7 Toon Afdelingscode toont die ene code, knop wordt Verberg`, shown.code && shown.btn === "Verberg Afdelingscode|true", JSON.stringify(shown));
   await goNav("home"); await sleep(200); await goNav("team"); await sleep(400);
   t(`${tag}: p7 na weggaan weer verborgen`, await js(`return !document.getElementById("section-medewerkers").textContent.includes(${JSON.stringify(CODE.slice(0, 4) + "-" + CODE.slice(4))})`));
 
+  await until(`document.getElementById("add-employee-open")`, 15000);
   await js(`document.getElementById("add-employee-open").click(); return true;`);
   const np = await until(`document.body.dataset.section === "medewerker-nieuw"`, 4000);
   await until(`document.activeElement && document.activeElement.id === "employee-name"`, 2000);
