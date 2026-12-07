@@ -73,14 +73,13 @@ export function recurrenceText(rec) {
 }
 
 // ---------- Tabbladen (vaste kolommen) ----------
-// data: { tasks, taskMeta, taskCompletions, recurring, employees, employeeDetails, reports, audits }
+// data: { tasks, taskMeta, taskCompletions, recurring, employees, reports, audits }
 // Elke collectie is een lijst { id, data }. opts.locationLabel(id) en opts.auditTotal(audit) optioneel.
 export function buildExportSheets(data, opts = {}) {
   const list = (name) => (Array.isArray(data[name]) ? data[name] : []);
   const byId = (name) => new Map(list(name).map((x) => [x.id, x.data || {}]));
   const meta = byId("taskMeta");
   const done = byId("taskCompletions");
-  const details = byId("employeeDetails");
   const loc = (item) => (item.locationId && opts.locationLabel ? opts.locationLabel(item.locationId) : "") || item.location || "";
 
   const taken = {
@@ -125,12 +124,10 @@ export function buildExportSheets(data, opts = {}) {
 
   const medewerkers = {
     name: "Medewerkers",
-    columns: ["Naam", "Actief", "Functie", "Afdeling", "Werkdagen", "Notitie", "Aangemaakt op"],
-    rows: list("employees").map(({ id, data: e }) => {
-      const d = details.get(id) || {};
-      const days = (Array.isArray(d.workdays) ? d.workdays : []).map((x) => WEEKDAYS[Number(x)]).filter(Boolean).join(", ");
-      return [e.name || "", yesNo(e.active !== false), d.role || "", d.department || "", days, d.note || "", nlDate(e.createdAt)];
-    })
+    // V4.2 punt 8 (Jordi 07-12 10:16): geen kolommen Functie, Afdeling, Werkdagen en Notitie meer (employeeDetails).
+    // De ruwe JSON-back-up neemt employeeDetails wel volledig mee.
+    columns: ["Naam", "Actief", "Aangemaakt op"],
+    rows: list("employees").map(({ data: e }) => [e.name || "", yesNo(e.active !== false), nlDate(e.createdAt)])
   };
 
   const meldingen = {

@@ -68,7 +68,7 @@ async function commit(db, plan) {
 await base();
 await t("anon: planner kiest alleen oude gegevens (1 afvinking, 1 pending, 1 melding, 1 sluitcheck)", async () => {
   const s = retentionSummary(retentionPlan(await collect(A()), Date.now(), { del: DEL(), ts: ST() }));
-  if (JSON.stringify(s) !== JSON.stringify({ afvinkingen: 1, oudePending: 1, meldingen: 1, sluitchecks: 1, totaal: 4 })) throw new Error(JSON.stringify(s));
+  if (JSON.stringify(s) !== JSON.stringify({ afvinkingen: 1, oudePending: 1, meldingen: 1, sluitchecks: 1, claims: 0, aangemaaktDoor: 0, audits: 0, totaal: 4 })) throw new Error(JSON.stringify(s));
 });
 await t("anon: admin voert het plan in één batch uit (regels staan het toe)", async () => {
   const db = A();

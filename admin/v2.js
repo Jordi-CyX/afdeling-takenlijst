@@ -18,17 +18,18 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, localDateKey, amsterdamDateKey, formatDate, formatDateTime } from "../shared.js";
-import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=35";
-import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=35";
+import { buildExportSheets, buildXlsx, XLSX_MIME } from "./xlsx-export.js?v=37";
+import { AUDIT_SETTINGS, LOCATION_PLACEHOLDER, DEFAULT_LOCATIONS, defaultAuditSections } from "./audit-defaults.js?v=37";
 import {
   DEFAULT_VARIANT_ID, VARIANT_NAME_MAX, RANBY_MAX, CUSTOM_TASK_TEXT_MAX,
   variantIdOf, normalizeVariant, mergeVariants, previousSameVariant, compareRows, cleanCustomTask, customTaskTitle
-} from "./v3a-logic.js?v=35";
-import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=35";
-import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=35";
-import { applyFolds } from "./v3c.js?v=35";
-import { compareDelta, deltaText } from "./v4-logic.js?v=35";
-import { canOfferDelete, locationReferences, locationsWithout, sanitizeBackupDoc } from "./v41-logic.js?v=35";
+} from "./v3a-logic.js?v=37";
+import { FEATURES, DEPARTMENTS, DEPARTMENT_LABELS, normalizeDepartment, departmentsFromDoc, planDepartments, locationDepartmentFields } from "./v3b-logic.js?v=37";
+import { BANK_MAX, BANK_REASONS_MAX, normalizeBankQuestion, bankPayload, bankFromQuestion, questionFromBank, sameQuestionText, sortBank } from "./v3c-logic.js?v=37";
+import { applyFolds } from "./v3c.js?v=37";
+import { compareDelta, deltaText } from "./v4-logic.js?v=37";
+import { canOfferDelete, locationReferences, locationsWithout, sanitizeBackupDoc } from "./v41-logic.js?v=37";
+import { BLOCKING_REF_KEYS, auditRemovalPlan, activeAuditUses, deleteLocationMessage } from "./v42-logic.js?v=37";
 
 let ctx = null;
 let locationsDoc = null; // { items } of null (nog niet aangemaakt)
@@ -212,7 +213,7 @@ function uniqueId(base, taken, max = 30) {
   return id;
 }
 
-async function saveLocations(items, { plans: plansOverride, alsoDelete = [] } = {}) {
+async function saveLocations(items, { plans: plansOverride, alsoDelete = [], alsoSet = [] } = {}) {
   const base = items.map((it, i) => ({ id: it.id, label: it.label, order: i + 1, active: it.active !== false, staffSelectable: it.staffSelectable !== false, department: normalizeDepartment(it.department) }));
   // V3B: items[].department en de map departments gelijk houden. Zonder afdelingen (en zonder eerdere map)
   // blijft het doc precies zoals in v28 (geen departments-veld).
@@ -226,12 +227,13 @@ async function saveLocations(items, { plans: plansOverride, alsoDelete = [] } = 
   if (withMap) data.departments = departments;
   if (plansOverride !== undefined) { if (plansOverride) data.plans = plansOverride; }
   else if (locationsDoc && locationsDoc.plans) data.plans = locationsDoc.plans;
-  if (!alsoDelete.length) return ctx.safeWrite(() => setDoc(doc(db, "settings", "locations"), data));
-  // V4.1 punt 4: locatielijst en plattegrond in één batch.
+  if (!alsoDelete.length && !alsoSet.length) return ctx.safeWrite(() => setDoc(doc(db, "settings", "locations"), data));
+  // V4.1 punt 4: locatielijst en plattegrond in één batch. V4.2 punt 1: ook de opgeschoonde auditvarianten/vragenlijst.
   return ctx.safeWrite(async () => {
     const b = writeBatch(db);
     b.set(doc(db, "settings", "locations"), data);
     for (const ref of alsoDelete) b.delete(ref);
+    for (const [ref, value, opts] of alsoSet) b.set(ref, value, opts || {});
     await b.commit();
   });
 }
@@ -260,23 +262,39 @@ async function deleteLocation(id) {
   if (!it) return;
   const offer = canOfferDelete(items, id);
   if (!offer.ok) { ctx.showToast(offer.reason); return; }
-  let refs;
+  let raw;
   try {
-    refs = locationReferences(id, await readRefs(id));
+    raw = await readRefs(id);
   } catch {
     ctx.showToast("Controleren of de locatie nog gebruikt wordt is mislukt. Er is niets verwijderd.");
     return;
   }
+  // V4.2 punt 1: alleen lopend werk blokkeert; audits worden opgeschoond, gelopen audits blijven zoals ze zijn.
+  const blocking = Object.fromEntries(BLOCKING_REF_KEYS.map((k) => [k, raw[k] || []]));
+  const refs = locationReferences(id, blocking);
   if (refs.length) {
     await ctx.showDialog({ title: "Kan niet verwijderen", message: `"${it.label}" wordt nog gebruikt: ${refs.join(", ")}. Deactiveer de locatie, of haal die verwijzingen eerst weg.`, confirmText: "Begrepen", cancelText: "Sluiten" });
     return;
   }
-  const ok = await ctx.confirmAction(`"${it.label}" definitief verwijderen? Er verwijst niets meer naar. De afdeling en een eventuele plattegrond van dit pad worden ook gewist.`, { title: "Locatie verwijderen", confirmText: "Verwijderen", danger: true });
+  const running = (raw.audits || []).find((a) => a.data && a.data.status === "bezig" && activeAuditUses(a.data, id));
+  if (running) {
+    await ctx.showDialog({ title: "Kan niet verwijderen", message: `Er loopt nog een audit met "${it.label}". Rond die audit eerst af of verwijder hem (Audit).`, confirmText: "Begrepen", cancelText: "Sluiten" });
+    return;
+  }
+  const freshVariants = mergeVariants((raw.variants || []).map((d) => normalizeVariant(d.id, d.data)), raw.configs && raw.configs[0] ? normalizeConfig(raw.configs[0].data) : null);
+  const legacy = raw.configs && raw.configs[0] ? raw.configs[0].data : null;
+  const plan = auditRemovalPlan(freshVariants, legacy, id);
+  const ok = await ctx.confirmAction(deleteLocationMessage(it.label, plan), { title: "Locatie verwijderen", confirmText: plan.questions ? `Verwijderen (+${plan.questions} ${plan.questions === 1 ? "vraag" : "vragen"})` : "Verwijderen", danger: true });
   if (!ok) return;
   const { items: rest, plans } = locationsWithout(items, locationsDoc && locationsDoc.plans, id);
   if (!rest.length) return;
-  const done = await saveLocations(rest, { plans, alsoDelete: [doc(db, "floorPlans", id)] });
-  if (done) ctx.showToast(`"${it.label}" verwijderd.`, "ok");
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const alsoSet = [
+    ...plan.variantUpdates.map((u) => [doc(db, "auditVariants", u.id), { sections: clone(u.sections), version: u.version, updatedAt: serverTimestamp() }, { merge: true }]),
+    ...(plan.configUpdate ? [[doc(db, "auditConfig", "current"), { version: plan.configUpdate.version, sections: clone(plan.configUpdate.sections), updatedAt: serverTimestamp() }]] : [])
+  ];
+  const done = await saveLocations(rest, { plans, alsoDelete: [doc(db, "floorPlans", id)], alsoSet });
+  if (done) ctx.showToast(plan.questions ? `"${it.label}" verwijderd, met ${plan.questions} ${plan.questions === 1 ? "auditvraag" : "auditvragen"}.` : `"${it.label}" verwijderd.`, "ok");
 }
 
 export function locationDepartment(id) {
@@ -456,7 +474,8 @@ export function amsterdamStamp(date = new Date()) {
 
 // ---------- Excel-export (alleen-lezen, eigenaar 13:16) ----------
 // Alleen collecties met een vaste kolomlijst; geheimen (staffAccounts, startCodes, nameIndex, pins) worden niet eens gelezen.
-const EXCEL_COLLECTIONS = ["tasks", "taskMeta", "taskCompletions", "recurring", "employees", "employeeDetails", "reports", "audits"];
+// V4.2 punt 8: employeeDetails niet meer in Excel (wel in de ruwe back-up, BACKUP_COLLECTIONS).
+const EXCEL_COLLECTIONS = ["tasks", "taskMeta", "taskCompletions", "recurring", "employees", "reports", "audits"];
 export async function exportExcel() {
   exportBusy += 1;
   try {
@@ -491,6 +510,15 @@ export async function exportExcel() {
 // ---------- Audit: logica ----------
 function sectionLabel(locationId) {
   return locationLabelById(locationId) || locationId;
+}
+
+// V4.2 punt 1: een verwijderde locatie houdt in gelopen audits de naam die daar is opgeslagen.
+function pastSectionLabel(list, locationId) {
+  for (const a of list || []) {
+    const s = (a.sections || []).find((x) => x && x.locationId === locationId && x.label);
+    if (s) return s.label;
+  }
+  return locationId;
 }
 
 function fillPlaceholder(text, label) {
@@ -690,7 +718,7 @@ export async function saveDraftNow() {
 }
 
 let exportBusy = 0;
-// Auto-verversen: niet herladen tijdens Audit lopen, vraag-editor, export of print.
+// Auto-verversen: niet herladen tijdens een lopende audit, vraag-editor, export of print.
 export function isV2Busy() {
   const auditVisible = !document.getElementById("section-audit")?.classList.contains("hidden");
   if (draft && auditMode !== "start" && auditVisible) return true;
@@ -775,7 +803,7 @@ async function startAudit() {
   }
   // Punt 7: wie de audit loopt (komt op pagina 1 van de PDF); dit toestel onthoudt de laatste naam.
   const res = await ctx.showDialog({
-    title: "Audit starten",
+    title: "Start Audit",
     message: `Variant: ${variant.name}${variant.compare ? " (wordt vergeleken met eerdere audits van deze variant)" : ""}. Wie loopt de audit?`,
     input: true,
     inputLabel: "Gelopen door",
@@ -914,7 +942,7 @@ export function v2SubView(section) {
   if (!ctx) return null;
   if (section === "audit" && draft) {
     if (auditMode === "review") return { label: "Vragen", up: () => { auditMode = "run"; auditPos = draft.sections.length - 1; storePos(); renderAudit(); } };
-    if (auditMode === "run") return { label: "Audit lopen", up: () => { scheduleSave(true); auditMode = "start"; renderAudit(); ctx.showToast("Audit gepauzeerd en bewaard.", "ok"); } };
+    if (auditMode === "run") return { label: "Audit", up: () => { scheduleSave(true); auditMode = "start"; renderAudit(); ctx.showToast("Audit gepauzeerd en bewaard.", "ok"); } };
   }
   if (section === "audits" && historyOpen.size && !editingQuestion && !bankEditing) return { label: "Audits", up: () => { historyOpen.clear(); renderHistory(); } };
   if (section === "audits" && (editingQuestion || bankEditing)) return { label: "Audits", up: () => { editingQuestion = null; bankEditing = null; renderBeheer(); } };
@@ -957,14 +985,14 @@ function renderAudit() {
             <button type="button" class="audit-big" data-resume>Audit hervatten</button>
             <button type="button" class="secondary" data-discard>Lopende audit verwijderen</button>
           </div>` : dom`
-          <div>
-            <p class="section-intro">Kies de variant en loop de ronde langs alle onderdelen. Elk onderdeel is verplicht. Bij een afwijking maakt de app na de controle een standaardtaak voor iedereen, of je maakt zelf één of meer taken aan.</p>
-            ${startable.length > 1 ? dom`<label class="audit-variant-pick">Variant
+          <div class="audit-start-pick">
+            <p class="section-intro">Kies welke audit je start en loop de ronde langs alle onderdelen. Elk onderdeel is verplicht. Bij een afwijking maakt de app na de controle een standaardtaak voor iedereen, of je maakt zelf één of meer taken aan.</p>
+            ${startable.length ? dom`<label class="audit-variant-pick">Welke audit?
               <select data-start-variant>${startable.map((v) => dom`<option value="${v.id}" data-selected="${flag(sv && v.id === sv.id)}">${v.name}</option>`)}</select>
             </label>` : ""}
-            <button type="button" class="audit-big" data-start data-disabled="${flag(missing.length || !sv)}">Audit starten${sv && startable.length > 1 ? ` (${sv.name})` : ""}</button>
-            ${sv ? dom`<p class="pin-meta">Ronde: ${sv.sections.filter((s) => s.active).map((s) => sectionLabel(s.locationId)).join(" → ")}</p>
-            <p class="pin-meta">Vergelijken: ${sv.compare ? "aan (de PDF vergelijkt met de vorige 2 audits van deze variant)" : "uit"}</p>` : ""}
+            <button type="button" class="audit-big" data-start data-disabled="${flag(missing.length || !sv)}">Start Audit</button>
+            ${sv ? dom`<p class="pin-meta">Vergelijken: ${sv.compare ? "aan (de PDF vergelijkt met de vorige 2 audits van deze audit)" : "uit"}</p>` : ""}
+            <button type="button" class="secondary audit-manage" data-goto-audits>Audits aanmaken, wijzigen of verwijderen</button>
           </div>`}
       </div>`);
     applyFlags(root);
@@ -973,6 +1001,8 @@ function renderAudit() {
     b("[data-resume]", resumeAudit);
     b("[data-discard]", discardAudit);
     b("[data-goto-beheer]", (e) => ctx.showSection((e.currentTarget && e.currentTarget.dataset.goto) || "beheer"));
+    // V4.2 punt 5: naar de bestaande pagina Audits (varianten en vragenlijsten beheren), geen nieuwe pagina.
+    b("[data-goto-audits]", () => ctx.showSection("audits"));
     const pick = root.querySelector("[data-start-variant]");
     if (pick) pick.onchange = () => {
       startVariantId = pick.value;
@@ -1360,7 +1390,7 @@ function renderHistory() {
       <table class="trend-table">
         <thead><tr><th scope="col">Onderdeel</th>${trendAudits.map((a) => dom`<th scope="col">${formatDate(a.auditDate)}</th>`)}</tr></thead>
         <tbody>
-          ${sectionIds.map((id) => dom`<tr><th scope="row">${sectionLabel(id)}</th>${trendAudits.map((a) => cell(a, id))}</tr>`)}
+          ${sectionIds.map((id) => dom`<tr><th scope="row">${locationLabelById(id) || pastSectionLabel(trendAudits, id)}</th>${trendAudits.map((a) => cell(a, id))}</tr>`)}
           <tr class="trend-total"><th scope="row">Totaal</th>${trendAudits.map((a) => { const t = auditTotal(a); return dom`<td class="${scoreClass(t.good, t.total)}">${pct(t.good, t.total)}%</td>`; })}</tr>
         </tbody>
       </table>
@@ -1641,7 +1671,7 @@ function renderAuditsAdmin() {
   keepScroll(root, () => root.replaceChildren(dom`
     <div class="emp-dash-card" id="variants-card">
       <h3>Audit-varianten</h3>
-      <p class="pin-meta">Elke variant heeft een eigen vragenlijst en ronde. Bij Audit lopen kies je de variant. Met Vergelijken aan vergelijkt de PDF met de vorige 2 audits van dezelfde variant; varianten worden nooit met elkaar vergeleken.</p>
+      <p class="pin-meta">Elke variant heeft een eigen vragenlijst en ronde. Op de pagina Audit kies je welke audit je start. Met Vergelijken aan vergelijkt de PDF met de vorige 2 audits van dezelfde variant; varianten worden nooit met elkaar vergeleken.</p>
       ${renderVariantsAdmin()}
     </div>
     <div class="emp-dash-card">
@@ -2362,7 +2392,7 @@ function renderDashboardV2() {
       </button>
       <button type="button" class="stat-card stat-audit-run" data-dash-audit>
         <span class="stat-value">${a ? "▶" : (lt ? `${pct(lt.good, lt.total)}%` : "–")}</span>
-        <span class="stat-label">${a ? "Audit hervatten" : (last ? `Laatste audit ${formatDate(last.auditDate)}` : "Audit lopen")}</span>
+        <span class="stat-label">${a ? "Audit hervatten" : (last ? `Laatste audit ${formatDate(last.auditDate)}` : "Audit")}</span>
       </button>
     </div>`);
   const on = (sel, fn) => { const el = root.querySelector(sel); if (el) el.onclick = fn; };

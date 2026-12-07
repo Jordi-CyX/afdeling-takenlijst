@@ -10,11 +10,11 @@ import {
   Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, formatDateTime } from "../shared.js";
-import { cleanMaintenanceMessage, MAINTENANCE_MAX, displayName } from "./v3a-logic.js?v=35";
+import { cleanMaintenanceMessage, MAINTENANCE_MAX, displayName } from "./v3a-logic.js?v=37";
 import {
   MAINT_DURATIONS, MAINT_DEFAULT, MAINT_EXTEND, durationLabel, maintenanceEnd, extendEnd, endMsOf,
   maintenanceState, formatCountdown, amsClock
-} from "./v41-logic.js?v=35";
+} from "./v41-logic.js?v=37";
 
 let ctx = null;
 let maintenance = null; // { enabled, message, updatedAt, endMs } of null

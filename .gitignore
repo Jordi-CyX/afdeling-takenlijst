@@ -6,3 +6,6 @@ firestore-debug.log
 ui-debug.log
 .emulator/
 test-results/
+
+# lokale symlink in deze worktree, niet committen
+tests/node_modules

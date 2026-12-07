@@ -5,6 +5,7 @@ import {
   onSnapshot, collection, doc, setDoc, getDocs, writeBatch, deleteDoc, query, where, serverTimestamp, Timestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { db, amsterdamDateKey, formatDateTime } from "../shared.js";
+import { maskCode } from "./v42-logic.js?v=37";
 import {
   TILE_STORE_KEY, TILE_SIZES, TILE_SIZE_LABELS, TILE_LABELS, parseTileConfig, moveTile, setTileSize, tileSize,
   defaultTileConfig, isDefaultTileConfig, isUrgentStale, urgentAgeText,
@@ -12,7 +13,7 @@ import {
   FLOOR_PLAN_MAX_CHARS, FLOOR_PLAN_CAPTION_MAX, isSafePlanDataUrl, fitSize, nextCompressionStep, plansIndex,
   LOGIN_DEPARTMENTS, LOGIN_DEPARTMENT_LABELS, generateDepartmentCode, formatDepartmentCode, normalizeLoginAccess,
   computeLoginEntries, diffLookups, chunk
-} from "./v4-logic.js?v=35";
+} from "./v4-logic.js?v=37";
 
 let ctx = null;
 const flag = (b) => (b ? "1" : "");
@@ -513,7 +514,7 @@ const loginRotated = {};
 async function lookupModule() {
   if (lookupMod || lookupModError) return lookupMod;
   try {
-    const m = await import("../login-lookup.js?v=35");
+    const m = await import("../login-lookup.js?v=37");
     if (typeof m.loginLookupId !== "function") throw new Error("geen loginLookupId");
     lookupMod = m;
   } catch {
@@ -602,6 +603,14 @@ async function setDepartmentCode(dept) {
   }
 }
 
+// V4.2 punt 7: afdelingscodes standaard onleesbaar; alleen getoond na "Toon Afdelingscode" (niet bewaard).
+const revealedCodes = new Set();
+export function hideDepartmentCodes() {
+  if (!revealedCodes.size) return;
+  revealedCodes.clear();
+  renderLoginCard();
+}
+
 export function renderLoginCard() {
   const root = document.getElementById("v4-login-root");
   if (!root || !ctx) return;
@@ -616,17 +625,28 @@ export function renderLoginCard() {
     <div class="login-codes">
       ${LOGIN_DEPARTMENTS.map((d) => dom`<div class="login-code-row">
         <span class="login-code-dept">${LOGIN_DEPARTMENT_LABELS[d]}</span>
-        <code class="login-code">${loginAccess[d] ? formatDepartmentCode(loginAccess[d]) : "geen code"}</code>
+        <code class="login-code${loginAccess[d] && !revealedCodes.has(d) ? " login-code--masked" : ""}" data-code-value="${d}" aria-label="${loginAccess[d] && !revealedCodes.has(d) ? `Afdelingscode ${LOGIN_DEPARTMENT_LABELS[d]} verborgen` : ""}">${loginAccess[d] ? (revealedCodes.has(d) ? formatDepartmentCode(loginAccess[d]) : maskCode(formatDepartmentCode(loginAccess[d]))) : "geen code"}</code>
+        ${loginAccess[d] ? dom`<button type="button" class="secondary" data-code-toggle="${d}" aria-pressed="${revealedCodes.has(d) ? "true" : "false"}">${revealedCodes.has(d) ? "Verberg Afdelingscode" : "Toon Afdelingscode"}</button>` : ""}
         ${loginAccess[d] ? dom`<button type="button" class="secondary" data-code-copy="${d}">Kopiëren</button>` : ""}
         <button type="button" class="${loginAccess[d] ? "secondary" : ""}" data-code-set="${d}">${loginAccess[d] ? "Vernieuwen" : "Code aanmaken"}</button>
       </div>`)}
     </div>
-    ${shownCode ? dom`<p class="pin-meta ok-note" role="status">Nieuwe code ${LOGIN_DEPARTMENT_LABELS[shownCode.dept]}: <strong>${formatDepartmentCode(shownCode.code)}</strong></p>` : ""}
+    ${shownCode ? dom`<p class="pin-meta ok-note" role="status">Nieuwe code ${LOGIN_DEPARTMENT_LABELS[shownCode.dept]} aangemaakt. Tik op Toon Afdelingscode om hem te zien.</p>` : ""}
     ${anyCode ? dom`<p class="pin-meta">${lastSync.error === "login-lookup.js ontbreekt" ? "Het gedeelde bestand login-lookup.js ontbreekt nog; de inloglijst kan niet worden bijgewerkt." : `${lastSync.entries} inlogsleutels actief.${lastSync.noAccount ? ` ${lastSync.noAccount} actieve medewerker(s) hebben nog geen account: eerst een startcode.` : ""}${lastSync.noDepartment ? ` ${lastSync.noDepartment} zonder afdeling (of zonder code voor hun afdeling): die loggen alleen in met de startcode.` : ""}${lastSync.duplicates.length ? ` ${lastSync.duplicates.length} naam/namen komen dubbel voor: pas de naam aan (hernoemen), anders kan die persoon niet met naam inloggen.` : ""}`}</p>
     <div class="form-actions"><button type="button" class="secondary" data-login-sync data-disabled="${flag(syncing)}">Inloglijst nu bijwerken</button></div>` : ""}
   </div>`);
   root.querySelectorAll('[data-disabled="1"]').forEach((el) => { el.disabled = true; });
   root.querySelectorAll("[data-code-set]").forEach((b) => { b.onclick = () => setDepartmentCode(b.dataset.codeSet); });
+  // V4.2 punt 7: per code één knop die tonen en verbergen wisselt.
+  root.querySelectorAll("[data-code-toggle]").forEach((b) => {
+    b.onclick = () => {
+      const d = b.dataset.codeToggle;
+      if (revealedCodes.has(d)) revealedCodes.delete(d); else revealedCodes.add(d);
+      renderLoginCard();
+      const again = root.querySelector(`[data-code-toggle="${d}"]`);
+      if (again) again.focus();
+    };
+  });
   root.querySelectorAll("[data-code-copy]").forEach((b) => {
     b.onclick = async () => {
       try { await navigator.clipboard.writeText(formatDepartmentCode(loginAccess[b.dataset.codeCopy])); ctx.showToast("Code gekopieerd.", "ok"); } catch { ctx.showToast("Kopiëren lukt niet op dit toestel."); }

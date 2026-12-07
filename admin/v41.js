@@ -8,7 +8,7 @@ import { db, formatDateTime } from "../shared.js";
 import {
   RETENTION_DAYS, RETENTION_RUN_KEY, retentionCutoffMs, retentionPlan, retentionSummary, retentionDue,
   AUTH_REMINDER_KEY, authSearchTerm, addAuthReminder, removeAuthReminder
-} from "./v41-logic.js?v=35";
+} from "./v41-logic.js?v=37";
 
 let ctx = null;
 let running = false;
@@ -30,20 +30,20 @@ export function startV41() {
   }, 8000);
 }
 
-const ms = (v) => (v && typeof v.toMillis === "function" ? v.toMillis() : (typeof v === "string" ? Date.parse(v) : v));
-
 // Leest vers uit Firestore (geen cache) wat ouder is dan 90 dagen.
 export async function collectRetention(now = Date.now()) {
   const cut = retentionCutoffMs(now);
   const cutKey = new Date(cut + 3600000).toISOString().slice(0, 10);
   const plain = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const [completions, tasks, reports, closingChecks] = await Promise.all([
+  // V4.2: alle taken (pending-naam, claim en aanmaker) en alle audits (ranBy); de planner kiest zelf wat ouder is dan 90 dagen.
+  const [completions, tasks, reports, closingChecks, audits] = await Promise.all([
     getDocs(query(collection(db, "taskCompletions"), where("at", "<", Timestamp.fromMillis(cut)))).then(plain),
-    getDocs(collection(db, "tasks")).then(plain).then((l) => l.filter((t) => t.pendingAt).map((t) => ({ ...t, pendingAt: ms(t.pendingAt) }))),
+    getDocs(collection(db, "tasks")).then(plain),
     getDocs(query(collection(db, "reports"), where("status", "==", "opgelost"))).then(plain),
-    getDocs(query(collection(db, "closingChecks"), where("date", "<", cutKey))).then(plain).catch(() => [])
+    getDocs(query(collection(db, "closingChecks"), where("date", "<", cutKey))).then(plain).catch(() => []),
+    getDocs(collection(db, "audits")).then(plain).catch(() => [])
   ]);
-  return { completions, tasks, reports, closingChecks };
+  return { completions, tasks, reports, closingChecks, audits };
 }
 
 export async function runRetention({ auto = false } = {}) {
@@ -56,7 +56,7 @@ export async function runRetention({ auto = false } = {}) {
     const summary = retentionSummary(plan);
     if (!auto && plan.length) {
       const ok = await ctx.confirmAction(
-        `${summary.totaal} ${summary.totaal === 1 ? "gegeven" : "gegevens"} ouder dan ${RETENTION_DAYS} dagen anonimiseren: ${summary.afvinkingen} afvinkingen, ${summary.oudePending} oude pending-namen, ${summary.meldingen} afgehandelde meldingen, ${summary.sluitchecks} sluitcheck-dagen. Namen worden "Anoniem". Dit kan niet ongedaan worden gemaakt (behalve met een oude back-up).`,
+        `${summary.totaal} ${summary.totaal === 1 ? "document" : "documenten"} met gegevens ouder dan ${RETENTION_DAYS} dagen anonimiseren: ${summary.afvinkingen} afvinkingen, ${summary.oudePending} oude pending-namen, ${summary.claims} keer "opgepakt door", ${summary.aangemaaktDoor} keer "aangemaakt door", ${summary.audits} keer "gelopen door" (audits), ${summary.meldingen} afgehandelde meldingen, ${summary.sluitchecks} sluitcheck-dagen. Namen worden "Anoniem"; een oude claim op een open taak wordt vrijgegeven. Dit kan niet ongedaan worden gemaakt (behalve met een oude back-up).`,
         { title: "Anonimiseren", confirmText: "Anonimiseren", danger: true }
       );
       if (!ok) return null;
@@ -89,7 +89,7 @@ export function renderRetentionCard() {
   const last = Number(localStorage.getItem(RETENTION_RUN_KEY));
   root.replaceChildren(dom`
     <h3>Namen anonimiseren na ${String(RETENTION_DAYS)} dagen</h3>
-    <p class="pin-meta">Namen bij afvinkingen en bij afgehandelde meldingen ouder dan ${String(RETENTION_DAYS)} dagen worden "Anoniem". Dit gebeurt automatisch als je deze app opent (hooguit elke 12 uur) en kan ook met de knop.</p>
+    <p class="pin-meta">Namen ouder dan ${String(RETENTION_DAYS)} dagen worden "Anoniem": bij afvinkingen, pending, opgepakt door, aangemaakt door, gelopen door (audits), afgehandelde meldingen en sluitchecks. Dit gebeurt automatisch als je deze app opent (hooguit elke 12 uur) en kan ook met de knop.</p>
     <p class="pin-meta" data-retention-last>${Number.isFinite(last) && last > 0 ? `Laatst uitgevoerd op dit toestel: ${formatDateTime(new Date(last).toISOString())}${lastResult ? ` (${lastResult.summary.totaal} gewijzigd)` : ""}` : "Nog niet uitgevoerd op dit toestel."}</p>
     <div class="form-actions">
       <button type="button" class="secondary" data-retention-run data-disabled="${running ? "1" : ""}">${running ? "Bezig…" : "Nu anonimiseren"}</button>

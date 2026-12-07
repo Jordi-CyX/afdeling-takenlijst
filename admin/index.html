@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#F99D27">
+  <meta name="theme-color" content="#2b2d31">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -29,27 +29,27 @@
   }
 }
   </script>
-  <script src="version.js?v=35"></script>
-  <link rel="manifest" href="manifest.webmanifest?v=35">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=35">
-  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=35">
-  <link rel="icon" href="favicon.ico?v=35" sizes="any">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=35">
-  <link rel="stylesheet" href="../styles.css?v=35">
-  <link rel="stylesheet" href="admin.css?v=35">
+  <script src="version.js?v=37"></script>
+  <link rel="manifest" href="manifest.webmanifest?v=37">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=37">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=37">
+  <link rel="icon" href="favicon.ico?v=37" sizes="any">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=37">
+  <link rel="stylesheet" href="../styles.css?v=37">
+  <link rel="stylesheet" href="admin.css?v=37">
 </head>
-<body>
+<body class="zla-theme">
   <header>
     <div class="header-inner">
-      <h1><button type="button" id="logo-home-title" class="logo-home-title" aria-label="Naar het dashboard">Zeiklijst Admin</button></h1>
+      <h1><button type="button" id="logo-home-title" class="logo-home-title" aria-label="Naar Home"><span class="wordmark">Zeiklijst<br>Admin</span></button></h1>
       <div class="header-actions">
-        <button type="button" id="logo-home" class="app-switch" aria-label="Naar het dashboard">
+        <button type="button" id="logo-home" class="app-switch" aria-label="Naar Home">
           <img src="../icons/icon-192.png" alt="" width="32" height="32">
         </button>
       <div id="admin-controls" class="hidden">
         <nav class="admin-nav" id="admin-nav">
           <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-haspopup="true" aria-controls="nav-menu">
-            <span id="nav-current">Dashboard</span>
+            <span id="nav-current">Home</span>
             <span class="nav-caret" aria-hidden="true">▾</span>
             <span id="nav-badge" class="nav-badge hidden" aria-label="Pending taken">0</span>
             <span id="nav-pin-badge" class="nav-badge nav-badge-pin hidden" aria-label="Pincode-verzoeken">0</span>
@@ -58,11 +58,11 @@
             <span id="nav-overdue-badge" class="nav-badge nav-badge-overdue hidden" aria-label="Streefdatum verstreken">0</span>
           </button>
           <ul id="nav-menu" class="nav-menu hidden" role="menu">
-            <li role="none"><button type="button" role="menuitem" data-section="dashboard">Dashboard</button></li>
-            <li role="none"><button type="button" role="menuitem" data-section="audit">Audit lopen</button></li>
+            <li role="none"><button type="button" role="menuitem" data-section="dashboard">Home</button></li>
+            <li role="none"><button type="button" role="menuitem" data-section="audit">Audit</button></li>
             <li role="none">
               <button type="button" role="menuitem" data-section="medewerkers">
-                Overzicht Medewerkers
+                Medewerkers
                 <span id="nav-medewerkers-badge" class="nav-badge nav-badge-pin hidden">0</span>
               </button>
             </li>
@@ -128,7 +128,7 @@
 
   <main id="admin-app" class="hidden">
     <section id="section-dashboard" class="admin-section" data-section="dashboard">
-      <h2>Dashboard</h2>
+      <h2>Home</h2>
       <div id="dashboard-pin-resets" class="pin-reset-list hidden"></div>
       <div class="stat-cards dashboard-stats">
         <button type="button" class="stat-card" id="stat-open-card">
@@ -182,7 +182,7 @@
     </section>
 
     <section id="section-audit" class="admin-section hidden" data-section="audit">
-      <h2>Audit lopen</h2>
+      <h2>Audit</h2>
       <div id="audit-root" class="audit-root"></div>
     </section>
 
@@ -203,20 +203,12 @@
     </section>
 
     <section id="section-medewerkers" class="admin-section hidden" data-section="medewerkers">
-      <h2>Overzicht Medewerkers</h2>
-      <p class="section-intro">Tik op een medewerker voor startcode, pincode resetten en extra gegevens.</p>
+      <h2>Medewerkers</h2>
+      <p class="section-intro">Tik op een medewerker voor startcode, pincode resetten, afdeling en adminknop.</p>
+      <div class="form-actions emp-add-actions">
+        <button type="button" id="add-employee-open" class="btn-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zM6 10V7H4v3H1v2h3v3h2v-3h3v-2z"/></svg>Medewerker Toevoegen</button>
+      </div>
       <div id="medewerkers-pin-resets" class="pin-reset-list hidden"></div>
-      <h3>Nieuwe medewerker</h3>
-      <form id="add-employee-form">
-        <label>
-          Nieuwe medewerker
-          <input type="text" id="employee-name" placeholder="Naam" autocomplete="off">
-        </label>
-        <div class="form-actions">
-          <button type="submit">Toevoegen</button>
-          <button type="button" id="seed-employees-btn" class="secondary">Standaardlijst vullen</button>
-        </div>
-      </form>
       <h3>Startcodes</h3>
       <div class="bulk-startcodes">
         <button type="button" id="bulk-startcodes-btn">Startcodes maken voor alle actieve medewerkers</button>
@@ -224,49 +216,44 @@
       </div>
       <h3>Inloggen met naam en pincode</h3>
       <div id="v4-login-root" class="login-card"></div>
-      <h3>Medewerkers</h3>
+      <h3>Alle medewerkers</h3>
       <div id="employee-list"></div>
     </section>
 
+    <!-- V4.2 punt 6: eigen pagina om een medewerker toe te voegen; na opslaan terug naar Medewerkers. -->
+    <section id="section-medewerker-nieuw" class="admin-section hidden" data-section="medewerker-nieuw">
+      <h2>Medewerker Toevoegen</h2>
+      <form id="add-employee-form" class="emp-dash-card">
+        <label>
+          Naam
+          <input type="text" id="employee-name" placeholder="Naam" autocomplete="off" maxlength="60">
+        </label>
+        <p id="add-employee-error" class="form-error hidden"></p>
+        <div class="form-actions">
+          <button type="submit" id="add-employee-save">Opslaan</button>
+          <button type="button" id="add-employee-cancel" class="secondary">Annuleren</button>
+        </div>
+      </form>
+      <div class="emp-dash-card">
+        <h3>Standaardlijst</h3>
+        <p class="pin-meta">Vult de vaste lijst met voorbeeldnamen aan (bestaande medewerkers blijven staan).</p>
+        <div class="form-actions"><button type="button" id="seed-employees-btn" class="secondary">Standaardlijst vullen</button></div>
+      </div>
+    </section>
+
     <section id="section-medewerker" class="admin-section hidden" data-section="medewerker">
-      <button type="button" id="emp-dash-back" class="secondary back-btn back-up">← Overzicht Medewerkers</button>
+      <button type="button" id="emp-dash-back" class="secondary back-btn back-up">← Medewerkers</button>
       <h2>Medewerker</h2>
       <label class="emp-dash-picker">
         Andere medewerker
         <select id="emp-dash-select"></select>
       </label>
-      <p id="emp-dash-empty" class="empty-state">Kies een medewerker om startcode, pincode en gegevens te beheren.</p>
+      <p id="emp-dash-empty" class="empty-state">Kies een medewerker om startcode, pincode, afdeling en adminknop te beheren.</p>
       <div id="emp-dash-body" class="emp-dash hidden">
         <div id="emp-dash-status" class="emp-dash-card"></div>
         <div id="emp-dash-profile" class="emp-dash-card hidden"></div>
         <div id="emp-dash-resets" class="pin-reset-list hidden"></div>
-        <form id="emp-details-form" class="emp-dash-card emp-details-form" novalidate>
-          <h3>Extra gegevens</h3>
-          <p class="pin-meta">Alleen zichtbaar voor de admin (niet voor de medewerker of het ochtendoverzicht). Vul hier geen gevoelige persoonsgegevens in: geen telefoon, e-mail, adres, geboortedatum, BSN, gezondheid of salaris.</p>
-          <label>
-            Functie / rol
-            <input type="text" id="det-role" maxlength="40" autocomplete="off" placeholder="bijv. Verkoper">
-          </label>
-          <label>
-            Afdeling
-            <input type="text" id="det-department" maxlength="40" autocomplete="off" placeholder="bijv. Tuin">
-          </label>
-          <fieldset class="det-workdays">
-            <legend>Vaste werkdagen</legend>
-            <div id="det-workdays" class="weekday-picker"></div>
-          </fieldset>
-          <label>
-            Notitie (admin)
-            <textarea id="det-note" rows="3" maxlength="500"></textarea>
-            <span id="det-note-count" class="pin-meta">0/500</span>
-          </label>
-          <p id="det-updated" class="pin-meta"></p>
-          <p id="det-error" class="form-error hidden"></p>
-          <div class="form-actions">
-            <button type="submit" id="det-save">Gegevens opslaan</button>
-            <button type="button" id="det-revert" class="secondary">Ongedaan maken</button>
-          </div>
-        </form>
+        <!-- V4.2 punt 8 (Jordi 07-12 10:16): formulier "Extra gegevens" weg uit de app; employeeDetails blijft in Firestore staan. -->
       </div>
     </section>
 
@@ -497,6 +484,14 @@
       </div>
     </div>
   </div>
+  <!-- V4.2 punt 9: vaste onderbalk (Canva "Verbeterde admin-app"). Het uitklapmenu bovenaan blijft. -->
+  <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Snelmenu">
+    <button type="button" class="bottom-nav-btn" data-bottom-nav="home" data-section="dashboard"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 2 11.5h3V21h5.5v-6h3v6H19v-9.5h3z"/></svg><span>Home</span></button>
+    <button type="button" class="bottom-nav-btn" data-bottom-nav="audit" data-section="audit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 2h6a1 1 0 0 1 1 1v1h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V3a1 1 0 0 1 1-1zm1 2v2h4V4zm6.3 6.3-5.3 5.3-2.3-2.3-1.4 1.4 3.7 3.7 6.7-6.7z"/></svg><span>Audit</span></button>
+    <button type="button" class="bottom-nav-btn" data-bottom-nav="taken" data-section="taken"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 6h2v2H4zm4 0h12v2H8z"/></svg><span>Taken</span></button>
+    <button type="button" class="bottom-nav-btn" data-bottom-nav="team" data-section="medewerkers"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 11a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 16 11zm-8 0A3 3 0 1 0 5 8a3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h7v-2.5c0-1 .4-2 1.4-2.8A11 11 0 0 0 8 13zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg><span>Team</span></button>
+    <button type="button" class="bottom-nav-btn" data-bottom-nav="data" data-section="database"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2C7 2 3 3.8 3 6v12c0 2.2 4 4 9 4s9-1.8 9-4V6c0-2.2-4-4-9-4zm0 2c4.4 0 7 1.4 7 2s-2.6 2-7 2-7-1.4-7-2 2.6-2 7-2zm7 14c0 .6-2.6 2-7 2s-7-1.4-7-2v-2.3A15 15 0 0 0 12 17a15 15 0 0 0 7-1.3zm0-5c0 .6-2.6 2-7 2s-7-1.4-7-2v-2.3A15 15 0 0 0 12 12a15 15 0 0 0 7-1.3z"/></svg><span>Data</span></button>
+  </nav>
   <footer class="app-version-bar"><span id="app-version" class="app-version">admin</span></footer>
   <div id="app-toast" class="app-toast hidden" role="status"></div>
   <div id="print-view" class="print-view" aria-hidden="true"></div>
@@ -506,6 +501,6 @@
     <img id="lightbox-image" alt="">
   </div>
 
-  <script type="module" src="admin.js?v=35"></script>
+  <script type="module" src="admin.js?v=37"></script>
 </body>
 </html>

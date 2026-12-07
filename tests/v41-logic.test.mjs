@@ -74,7 +74,7 @@ t("p6: oude pendingBy op taak", eq(by["tasks/t-old"], { pendingBy: "Anoniem", pe
 t("p6: afgehandelde melding > 90 d (createdAt fallback)", eq(by["reports/r-old"], { employeeName: "Anoniem", employeeId: "DEL", device: "DEL", anonymizedAt: "TS" }));
 t("p6: open melding en recent opgelost (resolvedAt) ongemoeid", !by["reports/r-open"] && !by["reports/r-res"]);
 t("p6: sluitcheck oud → by anoniem + updatedAt", eq(by["closingChecks/2026-08-01_pad-1"], { "items.a.by": "anoniem", updatedAt: "TS" }) && !by["closingChecks/nieuw"]);
-t("p6: samenvatting", eq(L.retentionSummary(plan), { afvinkingen: 1, oudePending: 1, meldingen: 1, sluitchecks: 1, totaal: 4 }));
+t("p6: samenvatting (v4.2: met claims, aangemaakt door en audits)", eq(L.retentionSummary(plan), { afvinkingen: 1, oudePending: 1, meldingen: 1, sluitchecks: 1, claims: 0, aangemaaktDoor: 0, audits: 0, totaal: 4 }));
 t("p6: tweede run doet niets (idempotent)", L.retentionPlan({ completions: [{ id: "c", name: "Anoniem", at: old, anonymizedAt: 1 }], reports: [{ id: "r", status: "opgelost", employeeName: "Anoniem", createdAt: old }] }, now, s).length === 0);
 t("p6: automatisch hooguit elke 12 uur", L.retentionDue(NaN, now) && !L.retentionDue(now - 3600000, now) && L.retentionDue(now - 13 * 3600000, now));
 t("p6: automatisch bij openen + knop + resolvedAt", /startV41\(\)/.test(admin) && /data-retention-run/.test(v41) && /resolvedAt: status === "opgelost"/.test(admin) && /id="retention-card"/.test(html));
@@ -85,7 +85,7 @@ t("p8: herinnering toevoegen/ontdubbelen/weghalen", (() => { let l = L.addAuthRe
 t("p8: na verwijderen herinnering + dialoog", /addAuthReminderFor\(id\)/.test(admin) && /Nog te doen in de Firebase-console/.test(v41) && !/name/.test(read("admin/v41-logic.js").match(/export function addAuthReminder[\s\S]*?\n\}/)[0]));
 
 // Versie
-t("versie 35 + sw cachet v41-bestanden", /ZEIKLIJST_ADMIN_VERSION = 35/.test(read("admin/version.js")) && /"\.\/v41\.js"/.test(read("admin/sw.js")) && /"\.\/v41-logic\.js"/.test(read("admin/sw.js")));
+t("versie 37 + sw cachet v41-bestanden", /ZEIKLIJST_ADMIN_VERSION = 37/.test(read("admin/version.js")) && /"\.\/v41\.js"/.test(read("admin/sw.js")) && /"\.\/v41-logic\.js"/.test(read("admin/sw.js")));
 
 for (const r of results) console.log(r.join(" | "));
 const pass = results.filter((r) => r[0] === "PASS").length;

@@ -2,7 +2,7 @@
 // en de knoppen Uitloggen / terug naar ZL in de bovenbanner.
 // Werkt op elk <h3>-kopje in de app: het kopje wordt een knop en klapt alles eronder in tot het
 // volgende kopje (in een kaart: de hele kaart). Opnieuw getekende inhoud krijgt de stand direct terug.
-import { FOLD_STORE_KEY, foldKey, parseFoldState, isFoldOpen, setFoldState } from "./v3c-logic.js?v=35";
+import { FOLD_STORE_KEY, foldKey, parseFoldState, isFoldOpen, setFoldState } from "./v3c-logic.js?v=37";
 
 // Niet inklappen: bestaande <details>-blokken (eigen pijl), de audit-wizard (één onderdeel per scherm),
 // vraag-editors en dialoogvensters.
