@@ -1672,10 +1672,358 @@ input:focus, textarea:focus, select:focus, button:focus-visible {
   height: auto;
 }
 
+/* ==========================================================================
+   V4.2 (ZL v26): nieuw thema, bron Canva-ontwerp "Verbeterde admin-app" (DAHdBtACXuw, pagina 2).
+   Alleen voor de medewerkersapp (body.guest-app); de beheerapp (ZLA) blijft op de :root-waarden
+   hierboven tot ZLA zijn eigen thema heeft. Kleurcodes volgens ZLA (/workspace/outputs/zla-v42/kleuren.md).
+   Lettertype blijft dat van Zeiklijst Live: Rubik Distressed voor de kop/het logo, Arial voor de rest.
+   Contrast (WCAG AA): tekst op oranje is antraciet (5,3:1; wit haalt maar 2,6:1); oranje als tekst of
+   symbool op licht is --accent-text (#B84F00, 4,6 tot 5,1:1); magenta-tekst op lichtmagenta is #A8005A.
+   Invoervelden hebben een rand van #8A8D95 (3,3:1) in plaats van de zachte kaartrand.
+   ========================================================================== */
+body.guest-app {
+  --bg: #F4F4F5;
+  --bg-card: #FFFFFF;
+  --bg-header: #2B2D31;
+  --bg-input: #FFFFFF;
+  --anthracite: #2B2D31;
+  --accent: #FF7A00;
+  --accent-hover: #FF9033;
+  --accent-soft: #FFF1E3;
+  --accent-text: #B84F00;
+  --accent-text-on-soft: #A64500;
+  --magenta: #D6007F;
+  --magenta-hover: #B3005F;
+  --magenta-soft: #FCE3F0;
+  --magenta-text: #A8005A;
+  --text: #2B2D31;
+  --text-muted: #6B6E76;
+  --text-on-page: #4A4D54;
+  --text-on-dark: #FFFFFF;
+  --text-on-dark-muted: #C9CACF;
+  --border: #DADBDF;
+  --border-field: #8A8D95;
+  --border-btn: #C9CACF;
+  --border-on-dark: #4A4D54;
+  --chip-dark: #3C3F45;
+  --chip-dark-hover: #4A4D54;
+  --stripe: #E3E3E6;
+  --danger: #D6007F;
+  --danger-hover: #B3005F;
+  --success: #1E7A43;
+  --success-hover: #176636;
+  --success-soft: #E6F6EC;
+  --pending: #D6007F;
+  --radius: 18px;
+  --shadow: 0 1px 2px rgba(43, 45, 49, 0.08), 0 4px 14px rgba(43, 45, 49, 0.06);
+  --bg-stripes: repeating-linear-gradient(45deg, transparent 0 13px, var(--stripe) 13px 18.4px);
+  background-color: var(--bg);
+  background-image: var(--bg-stripes);
+  color: var(--text);
+}
+
+/* Kopbalk: antraciet, oranje lijn eronder, ronde grijze knoppen */
+body.guest-app header {
+  background: var(--bg-header);
+  border-bottom: 4px solid var(--accent);
+  box-shadow: none;
+}
+body.guest-app header h1 { color: var(--accent); }
+body.guest-app header :focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+body.guest-app .view-toggle {
+  background: var(--chip-dark);
+  border: 0;
+  border-radius: 999px;
+  padding: 3px;
+}
+body.guest-app .view-btn { border-radius: 999px; color: var(--text-on-dark); }
+body.guest-app .view-btn:hover { background: var(--chip-dark-hover); color: var(--text-on-dark); }
+body.guest-app .view-btn[aria-pressed="true"] { background: var(--accent); color: var(--anthracite); }
+body.guest-app .view-btn[aria-pressed="true"]:hover { background: var(--accent-hover); color: var(--anthracite); }
+body.guest-app .header-btn,
+body.guest-app .header-more-btn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip-dark);
+  color: var(--text-on-dark);
+}
+body.guest-app .header-more-btn { color: var(--text-on-dark-muted); }
+body.guest-app .header-btn:hover,
+body.guest-app .header-btn:focus-visible,
+body.guest-app .header-more-btn:hover,
+body.guest-app .header-more-btn[aria-expanded="true"] {
+  background: var(--chip-dark-hover);
+  color: var(--text-on-dark);
+}
+body.guest-app #admin-switch-btn.header-btn { border: 0; color: var(--accent); }
+body.guest-app #admin-switch-btn.header-btn:hover { color: var(--accent-hover); }
+body.guest-app .header-user { color: var(--text-on-dark-muted); }
+body.guest-app .header-more-menu {
+  background: var(--chip-dark);
+  border: 1px solid var(--chip-dark-hover);
+  border-radius: 16px;
+}
+body.guest-app .menu-user { color: var(--text-on-dark-muted); border-bottom-color: var(--chip-dark-hover); }
+body.guest-app .menu-action { border-radius: 10px; }
+body.guest-app .menu-action:hover,
+body.guest-app .menu-action:focus-visible { background: var(--chip-dark-hover); }
+body.guest-app .header-more-menu > .made-by { border-top-color: var(--chip-dark-hover); color: var(--text-on-dark-muted); }
+
+/* Knoppen: oranje pill met antracieten tekst; secundair wit met lichtgrijze rand */
+body.guest-app button { border-radius: 999px; color: var(--anthracite); }
+body.guest-app button:disabled,
+body.guest-app button:disabled:hover { background: var(--stripe); color: #55585F; }
+body.guest-app button.secondary,
+body.guest-app main button.secondary,
+body.guest-app .modal button.secondary {
+  background: #FFFFFF;
+  color: var(--anthracite);
+  border: 1px solid var(--border-btn);
+}
+body.guest-app button.secondary:hover,
+body.guest-app main button.secondary:hover,
+body.guest-app .modal button.secondary:hover,
+body.guest-app #staff-login button.secondary:hover { background: var(--bg); color: var(--anthracite); }
+body.guest-app button.secondary:disabled,
+body.guest-app button.secondary:disabled:hover { background: #FFFFFF; color: #55585F; border-color: var(--border-btn); opacity: 0.8; }
+body.guest-app button.success { background: var(--success); color: #FFFFFF; }
+body.guest-app button.success:hover { background: var(--success-hover); }
+body.guest-app button.danger { background: var(--danger); color: #FFFFFF; }
+body.guest-app button.danger:hover { background: var(--danger-hover); }
+body.guest-app button.success:disabled,
+body.guest-app button.success:disabled:hover { background: var(--success); color: #FFFFFF; opacity: 0.5; }
+body.guest-app :focus-visible { outline: 3px solid var(--anthracite); outline-offset: 2px; }
+body.guest-app .update-banner { color: var(--anthracite); }
+body.guest-app .text-btn { background: none; color: var(--text-on-page); }
+body.guest-app .text-btn:hover { background: transparent; color: var(--text); }
+body.guest-app .text-btn:disabled,
+body.guest-app .text-btn:disabled:hover { color: #55585F; }
+
+/* Velden */
+body.guest-app input,
+body.guest-app textarea,
+body.guest-app select {
+  border: 1px solid var(--border-field);
+  border-radius: 14px;
+  background: var(--bg-input);
+}
+body.guest-app input::placeholder,
+body.guest-app textarea::placeholder { color: var(--text-muted); }
+body.guest-app .staff-login-card label,
+body.guest-app .staff-sheet-form > label { color: var(--text-on-page); font-weight: 700; }
+body.guest-app .location-filter-row label { color: var(--text-on-page); }
+body.guest-app .file-picker-caption { color: var(--text-on-page); font-weight: 700; }
+body.guest-app .file-picker-button {
+  border-radius: 999px;
+  border: 1px solid var(--border-btn);
+  background: #FFFFFF;
+  color: var(--anthracite);
+}
+body.guest-app .file-picker-button:hover { background: var(--bg); }
+body.guest-app .file-picker-input:focus-visible + .file-picker-button { outline: 3px solid var(--anthracite); outline-offset: 2px; }
+body.guest-app .char-count { color: var(--text-muted); }
+body.guest-app .form-error { color: var(--magenta-text); font-weight: 700; }
+body.guest-app .form-notice { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; }
+body.guest-app .photo-preview-remove:hover { background: var(--bg); }
+
+/* Vlakken: geen paneel meer, witte kaarten direct op het streeppatroon */
+body.guest-app section,
+body.guest-app #completed-section {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
+body.guest-app h2,
+body.guest-app h3 { color: var(--anthracite); }
+body.guest-app main h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.8rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+body.guest-app .filter-hint {
+  color: var(--text);
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+}
+body.guest-app .empty-state { color: var(--text-on-page); font-weight: 700; }
+
+/* Ronde symboolbadges (alleen decoratief, via CSS) */
+body.guest-app #heading-open::before,
+body.guest-app #heading-pending::before,
+body.guest-app .closing-toggle > span:first-child::before {
+  content: "";
+  flex: 0 0 2.1rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  background-color: var(--accent-soft);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 1.15rem;
+}
+body.guest-app #heading-open::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23B84F00'%3E%3Cpath d='M4 6h3v3H4V6zm5 .5h11v2H9v-2zM4 11h3v3H4v-3zm5 .5h11v2H9v-2zM4 16h3v3H4v-3zm5 .5h11v2H9v-2z'/%3E%3C/svg%3E");
+}
+body.guest-app #heading-pending::before {
+  background-color: var(--magenta-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23D6007F'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm-1 2v6l4.5 2.7.9-1.6L13 12V7h-2z'/%3E%3C/svg%3E");
+}
+body.guest-app .closing-toggle > span:first-child { display: inline-flex; align-items: center; gap: 0.6rem; }
+body.guest-app .closing-toggle > span:first-child::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23B84F00'%3E%3Cpath d='M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6L20.4 8.1 19 6.7z'/%3E%3C/svg%3E");
+}
+
+/* Taakkaarten */
+body.guest-app .task-item {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+body.guest-app .task-item:hover { background: #FAFAFB; }
+body.guest-app .task-item.open { border-left: 6px solid var(--accent); }
+body.guest-app .task-item.pending { border-left: 6px solid var(--magenta); background: #FFFFFF; }
+body.guest-app .task-item.pending:hover { background: #FAFAFB; }
+body.guest-app .task-item.afgerond { border-left: 6px solid var(--success); }
+body.guest-app .task-item.is-urgent { box-shadow: inset 0 4px 0 var(--magenta), var(--shadow); }
+body.guest-app .task-title { color: var(--anthracite); }
+body.guest-app .task-location,
+body.guest-app .task-age,
+body.guest-app .task-meta { color: var(--text-muted); }
+body.guest-app .task-item.pending .task-title,
+body.guest-app .task-item.pending .task-location,
+body.guest-app .task-item.pending .task-age { color: inherit; }
+body.guest-app .task-item.pending .task-location,
+body.guest-app .task-item.pending .task-age { color: var(--text-muted); }
+body.guest-app .task-claim { color: var(--anthracite); }
+
+/* Badges */
+body.guest-app .badge { font-weight: 800; }
+body.guest-app .badge.urgent { background: var(--magenta); color: #FFFFFF; }
+body.guest-app .badge.pending { background: var(--magenta-soft); color: var(--magenta-text); }
+body.guest-app .badge.open,
+body.guest-app .badge.staff-created { background: var(--accent-soft); color: var(--accent-text-on-soft); }
+body.guest-app .badge.afgerond { background: var(--success-soft); color: var(--success); }
+body.guest-app .badge.recurring,
+body.guest-app .badge.paused { background: #FFFFFF; color: var(--text-muted); border: 1px solid var(--border-btn); }
+body.guest-app .badge.rejected { background: var(--magenta-soft); color: var(--magenta-text); border: 1px solid var(--magenta-text); }
+
+/* Filterchips en padkeuze */
+body.guest-app .chip {
+  background: #FFFFFF;
+  border: 1px solid var(--border-btn);
+  color: var(--anthracite);
+}
+body.guest-app .chip:hover { background: var(--bg); }
+body.guest-app .chip.is-active { background: var(--accent); border-color: var(--accent); color: var(--anthracite); }
+body.guest-app .chip.is-active:hover { background: var(--accent-hover); }
+
+/* Sluitchecklist: witte kaart met ronde teller */
+body.guest-app .closing-section {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+body.guest-app .closing-toggle { color: var(--anthracite); font-size: 1.15rem; font-weight: 800; }
+body.guest-app .closing-count {
+  background: var(--accent-soft);
+  color: var(--accent-text-on-soft);
+  border-radius: 999px;
+  padding: 0.15rem 0.7rem;
+  font-weight: 800;
+}
+body.guest-app .closing-list-title { color: var(--text-on-page); }
+body.guest-app .closing-item { background: #FFFFFF; border: 1px solid var(--border); border-radius: 14px; }
+body.guest-app .closing-item:hover { background: #FAFAFB; }
+body.guest-app .closing-item.is-checked { background: var(--success-soft); border-color: var(--success); }
+body.guest-app .closing-item.is-locked { opacity: 1; color: var(--text-on-page); }
+body.guest-app .closing-box { border-radius: 50%; border-color: var(--text-muted); }
+body.guest-app .closing-item.is-checked .closing-box { background: var(--success); border-color: var(--success); }
+
+/* Schermen en vensters: wit, ruim afgerond */
+body.guest-app .modal { background: rgba(43, 45, 49, 0.62); }
+body.guest-app .modal-content { background: #FFFFFF; border-radius: 24px 24px 0 0; }
+@media (min-width: 640px) {
+  body.guest-app .modal-content { border-radius: 24px; }
+}
+body.guest-app .login-screen-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+}
+body.guest-app .staff-login-card > .made-by,
+body.guest-app .made-by { color: var(--text-muted); }
+body.guest-app .staff-login-card > .made-by { border-top-color: var(--border); }
+body.guest-app .staff-login-hint { color: var(--text-muted); }
+body.guest-app .login-tabs { background: var(--stripe); border-radius: 999px; }
+body.guest-app #staff-login .login-tab { border-radius: 999px; color: var(--text-on-page); }
+body.guest-app #staff-login .login-tab.is-active { background: #FFFFFF; color: var(--anthracite); }
+body.guest-app .rejection-note { background: var(--magenta-soft); border-color: var(--magenta); border-radius: 14px; }
+body.guest-app .privacy-warning { border-radius: 12px; background: var(--accent-soft); }
+body.guest-app .auto-info,
+body.guest-app .floorplan-frame { border-radius: 14px; }
+body.guest-app #modal-photos img { border-radius: 12px; }
+body.guest-app .floorplan-caption { color: var(--text-muted); }
+body.guest-app .close { color: var(--text-muted); }
+body.guest-app .count-pill { background: var(--accent-soft); color: var(--accent-text-on-soft); }
+
+/* Onderhoudsscherm */
+body.guest-app .maintenance-screen {
+  background-color: var(--bg);
+  background-image: var(--bg-stripes);
+}
+body.guest-app .maintenance-until { border-radius: 999px; padding: 0.5rem 1.1rem; }
+
+/* Versielabel en toast */
+body.guest-app .app-version-label {
+  color: var(--text-on-dark);
+  background: rgba(43, 45, 49, 0.88);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  box-shadow: none;
+}
+body.guest-app .toast { border-radius: 16px; }
+body.guest-app .toast.is-success { background: var(--anthracite); border: 2px solid var(--accent); }
+body.guest-app .toast.is-error { background: var(--anthracite); color: #FFFFFF; border: 2px solid var(--magenta); }
+
 @media (prefers-contrast: more), (forced-colors: active) {
   section,
   #completed-section,
   .guest-app .closing-section {
     background-image: none;
   }
+  /* V4.2: geen streeppatroon op de pagina; sterkere randen. */
+  body.guest-app,
+  body.guest-app .maintenance-screen {
+    background-image: none;
+  }
+}
+@media (prefers-contrast: more) {
+  body.guest-app {
+    --border: #4A4D54;
+    --border-btn: #2B2D31;
+    --border-field: #2B2D31;
+    --text-muted: #4A4D54;
+  }
+  body.guest-app .badge { border: 1px solid currentColor; }
+}
+@media (forced-colors: active) {
+  body.guest-app button,
+  body.guest-app .chip,
+  body.guest-app .task-item,
+  body.guest-app .closing-section,
+  body.guest-app .closing-item,
+  body.guest-app .badge,
+  body.guest-app .closing-count { border: 1px solid CanvasText; }
+  body.guest-app #heading-open::before,
+  body.guest-app #heading-pending::before,
+  body.guest-app .closing-toggle > span:first-child::before { border: 1px solid CanvasText; }
+  body.guest-app header { border-bottom: 4px solid CanvasText; }
+  body.guest-app :focus-visible { outline: 3px solid Highlight; }
 }

@@ -1,7 +1,7 @@
 // Versioned URL so an HTTP-cached app-version.js can never give a new worker the old cache name.
-// V4.1 (ZL v25): onderhoudstimer, geen toewijzing, privacywaarschuwing.
-importScripts("./app-version.js?v=25");
-const CACHE_NAME = self.APP_CACHE_NAME || "zeiklijst-v25";
+// V4.2 (ZL v26): nieuw thema (antraciet/oranje/magenta), icoon met vorm terug.
+importScripts("./app-version.js?v=26");
+const CACHE_NAME = self.APP_CACHE_NAME || "zeiklijst-v26";
 const FIREBASE_SDK = "12.6.0";
 const ASSETS = [
   "./",

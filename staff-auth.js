@@ -25,9 +25,9 @@ import {
   formatStartCode,
   isValidStartCode,
   normalizeName
-} from "./shared.js?v=25";
-import { sendResetRequest } from "./limits.js?v=25";
-import { loginLookupId, normalizeLoginCode, formatLoginCode, isValidLoginCode } from "./login-lookup.js?v=25";
+} from "./shared.js?v=26";
+import { sendResetRequest } from "./limits.js?v=26";
+import { loginLookupId, normalizeLoginCode, formatLoginCode, isValidLoginCode } from "./login-lookup.js?v=26";
 
 // Login model: ZLA contract zla-step3-status.md (audit H1/M1/M2).
 // - Claim (first time, new device, after reset): ONLY the start code.

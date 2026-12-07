@@ -13,7 +13,7 @@ import {
   normalizeName,
   compressImage,
   isSafeImageDataUrl
-} from "./shared.js?v=25";
+} from "./shared.js?v=26";
 import { serverTimestamp, onSnapshot, deleteField, query, where, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 import { auth } from "./firebase-init.js";
 import {
@@ -21,10 +21,10 @@ import {
   initStaffAuth,
   logoutStaff,
   setStaffDisplayName
-} from "./staff-auth.js?v=25";
-import { sendWithStaffCounter } from "./limits.js?v=25";
-import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment, effectiveClaim } from "./task-order.js?v=25";
-import { isMaintenanceActive, maintenanceEndMs, returnLabel, msUntilEnd } from "./maintenance-timer.js?v=25";
+} from "./staff-auth.js?v=26";
+import { sendWithStaffCounter } from "./limits.js?v=26";
+import { sortTasks, isVisibleForDepartment, locationDepartment, normalizeDepartment, effectiveClaim } from "./task-order.js?v=26";
+import { isMaintenanceActive, maintenanceEndMs, returnLabel, msUntilEnd } from "./maintenance-timer.js?v=26";
 
 // v3b/v4: afdelingen en schakelknop aan. Sessiecode (staffSessions) is in v4 verwijderd.
 const FEATURES = Object.freeze({ departments: true, adminSwitch: true });
@@ -112,7 +112,7 @@ const REPORT = {
 };
 
 function appVersion() {
-  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v25";
+  return (typeof self !== "undefined" && self.APP_CACHE_NAME) || "zeiklijst-v26";
 }
 
 // Visible label from the cache name, e.g. "zeiklijst-v20" -> "v20".
